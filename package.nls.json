@@ -7,5 +7,6 @@
   "command.settings": "Agent Chat: Settings",
   "command.files": "Agent Chat: Add files",
   "view.sessions": "Sessions",
-  "claudeExecutable.description": "Path to Claude Code. When empty, use the installed Claude Code extension executable or claude from PATH."
+  "claudeExecutable.description": "Path to Claude Code. When empty, use the installed Claude Code extension executable or claude from PATH.",
+  "command.nativeHandoff": "Agent Chat: Continue with Another Agent"
 }
