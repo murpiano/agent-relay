@@ -1,7 +1,7 @@
 {
   "name": "codex-claude-ui",
   "displayName": "Agent Chat",
-  "description": "One conversation across coding agents. Switch between Codex, Claude Code, and adapter-provided agents while keeping shared history.",
+  "description": "Open original Codex and Claude Code interfaces from one conversation sidebar, and transfer history between agents.",
   "version": "0.1.0",
   "publisher": "murpiano",
   "private": true,
@@ -18,7 +18,8 @@
     "onWebviewPanel:codexConversation.chat",
     "onCommand:codexConversation.open",
     "onCommand:codexConversation.newChat",
-    "onCommand:codexConversation.addFiles"
+    "onCommand:codexConversation.addFiles",
+    "onCommand:codexConversation.nativeHandoff"
   ],
   "contributes": {
     "viewsContainers": {
@@ -56,6 +57,10 @@
       {
         "command": "codexConversation.addFiles",
         "title": "%command.files%"
+      },
+      {
+        "command": "codexConversation.nativeHandoff",
+        "title": "%command.nativeHandoff%"
       }
     ],
     "keybindings": [
@@ -92,7 +97,7 @@
           "enumItemLabels": [
             "%language.auto%",
             "English",
-            "\u0420\u0443\u0441\u0441\u043a\u0438\u0439"
+            "Русский"
           ],
           "default": "auto",
           "scope": "application",

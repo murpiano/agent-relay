@@ -4,11 +4,11 @@
 
 <p><img src="docs/screenshot-english.png" alt="English interface preview with a sample conversation" width="100%"></p>
 
-*English interface preview with a sample conversation.*
+*Earlier shared-chat interface. Current versions open the official agent interfaces.*
 
 ---
 
-Keep one conversation while switching between coding agents in desktop VS Code. Find your chats in one sidebar and continue with Codex, Claude Code, or an agent connected through an adapter.
+Find your coding conversations in one sidebar in desktop VS Code. Open the original Codex or Claude Code interface and carry conversation history to the other agent.
 
 [![CI](https://github.com/murpiano/codex-claude-ui/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/codex-claude-ui/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/murpiano/codex-claude-ui?color=informational)](https://github.com/murpiano/codex-claude-ui/releases/latest)
@@ -20,25 +20,25 @@ Keep one conversation while switching between coding agents in desktop VS Code. 
 
 ## What you can do
 
-- Switch agents within a chat while keeping the conversation and file references.
-- Browse Codex, Claude Code, and shared chats in one searchable sidebar.
-- Open independent chats in editor tabs and restore saved conversations.
-- Search sessions, filter by workspace, organize folders, rename and duplicate chats.
-- Export and import conversations, including available image attachments.
-- Attach files and images, select a model and reasoning effort, and stop a running turn.
-- Answer approval requests and questions directly in the conversation.
-- Switch between compact answers and detailed progress, and inspect account usage.
-- Choose English, Russian, or your VS Code language without restarting chats.
+- Open conversations in the official Codex and Claude Code interfaces.
+- Use their original input fields, menus, plugins, voice and file controls where available in your installed version and account.
+- Browse native conversations and previously saved shared chats in one searchable sidebar.
+- Continue a conversation with another agent by attaching its available history to a new native draft.
+- Search sessions, filter by workspace, and organize supported sessions into folders.
+- Export and import previously saved shared conversations, including available images.
+- Choose English, Russian, or your VS Code language for the Agent Chat sidebar.
 
 ## How it works
 
-Agent Chat keeps a local copy of each opened conversation and a separate native session ID for each participating agent. Switching agents sends the missing conversation segment as quoted context on your next message. Returning to an agent resumes its session. New agents receive the available shared history; transfers over 250,000 characters stop with an error instead of silently dropping messages.
+**New session** asks which agent to open. Selecting a conversation opens its official interface. To switch agents, open the conversation's **…** menu and choose **Continue in Codex** or **Continue in Claude**. Alternatively, run **Agent Chat: Continue with Another Agent** from the Command Palette, select the source conversation, then the destination agent.
 
-Codex runs through its local app-server. Claude Code runs through the Claude Agent SDK and your installed Claude executable. Each agent keeps its own login, model access, tools, permissions, project instructions, and native memory. Agent Chat does not merge private memory files or transfer hidden reasoning. Tool results in the history are context, not permission to repeat an action.
+A transfer reads the available source history, saves it as a local Markdown attachment, and adds that file to a new native input. Review the attachment, type your next request, and send it yourself. Agent Chat does not send automatically. Codex transfers open its sidebar because its add-file command targets that surface; Claude transfers open an editor tab. This creates a new native session, rather than merging the two agents' session databases. Existing sessions remain unchanged.
 
-Shared chats and imported images are stored in VS Code extension storage on the workspace host (inside WSL for a WSL workspace). Prompts, transferred history, and selected attachments go to the agent you choose and its configured provider. Switching can therefore send earlier conversation content to a different provider. Exports contain chat content and available images; native session bindings are removed. Review exports before sharing.
+The official extensions own the input, file picker, plugins, model selection, permissions and other native controls. Their availability depends on your installed extension, account and environment. Agent Chat neither embeds nor recreates those controls. Each agent keeps its own login, project instructions and private memory; hidden reasoning is not transferred. History and tool results are quoted context, not permission to repeat actions.
 
-Additional agents can join through the [adapter API](docs/agent-adapters.md). They need an adapter that implements their protocol and authentication; arbitrary CLI programs are not connected automatically.
+Previously saved shared conversations remain in extension storage on the workspace host (inside WSL for a WSL workspace). Transfers and extracted historical images are stored there too. Sending a transferred conversation shares its content with the destination agent's configured provider. Source files are referenced by local path; they must remain accessible. History snapshots are not live synchronization between native windows. Refresh the sidebar to discover newly created sessions.
+
+The earlier [adapter API](docs/agent-adapters.md) remains available for compatibility. Native-window switching currently supports the official Codex and Claude Code extensions only. Command integration was checked against Codex 26.1021.22027 and Claude Code 2.1.346; future extension changes may require updates. Live Claude responses require an authenticated account and have not been verified here.
 
 This is an independent project, unaffiliated with OpenAI or Anthropic.
 
@@ -48,10 +48,10 @@ This is an independent project, unaffiliated with OpenAI or Anthropic.
 
 ### For users
 
-1. Install and sign in to the agent you want to use: [Codex CLI](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/overview), or an adapter-provided agent. Install it where the workspace runs, inside WSL for Remote WSL.
+1. Install the official [Codex](https://marketplace.visualstudio.com/items?itemName=openai.chatgpt) and [Claude Code](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code) extensions in the same VS Code window. Sign in to each agent you intend to use. For WSL workspaces, install the workspace extensions in WSL.
 2. Install [Agent Chat from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui). For WSL workspaces, install the extension in WSL.
 3. Open a trusted workspace. Run **Agent Chat: New chat** from the Command Palette, or open **Agent Chat: Sessions** in the activity bar.
-4. Select an agent beside the model selector, enter a request, and send it. Switch agents between turns to continue the same chat. Use the attachment control or `Ctrl+Shift+F` in the chat to select files.
+4. Choose an agent to open its native interface. Use its own input and file controls. To continue elsewhere, open the source conversation’s **…** menu in Agent Chat and choose **Continue in Codex** or **Continue in Claude**. Review the attached history before sending your next request.
 
 The same VSIX installs without an internet connection; the selected agent determines network and account requirements. Marketplace installations receive updates through VS Code. For offline installations, update by installing a newer VSIX. Remove the extension through VS Code's Extensions view; native agent sessions remain separate. Export shared chats before removing extension data.
 
@@ -102,9 +102,9 @@ CI checks TypeScript, browser-script syntax, translation coverage, conversation 
 
 - Experimental release. Windows with Remote WSL is the development environment; native Windows, Linux, and macOS have not been verified for this release.
 - Model responses, external tool output, and operating-system dialogs keep their original language.
-- Agent protocols and account permissions can change. CLI changes may require adapter updates.
+- Native extension commands and account permissions can change. Extension updates may require compatibility changes.
 - Claude handoffs are covered by simulated integration tests; authenticated Claude inference has not been verified for this release.
-- Native chats are imported when opened. Changes made later outside Agent Chat are not continuously synchronized into the shared copy.
+- Native chats open in their original extension. History is read again for each transfer; previously saved shared copies are not continuously synchronized.
 - Agents retain separate memory, context limits, model settings, and usage quotas. The account panel currently reports Codex usage only.
 - Shared chats support rename, duplicate, export, and removal from the sidebar. Folder management currently uses Codex.
 - Chat exports include conversation content and available images. Review an export before sharing it.
