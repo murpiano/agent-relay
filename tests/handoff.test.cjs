@@ -38,9 +38,10 @@ async function fixture({liveCodex=false,writerConflict=false,continueSeparate=fa
    if(approval){const result=await options.canUseTool('Bash',{command:'pwd'},{signal:options.abortController.signal});requests.push({approval:result});}
    yield {type:'assistant',message:{id:'claude-'+(++serial),content:[{type:'text',text:'Claude reply '+serial}]}};
    yield {type:'result',is_error:false,result:'Done',usage:{input_tokens:10,output_tokens:2}};
-  })();q.supportedModels=async()=>[{value:'test-claude',displayName:'Claude test'}];return q;
+  })();q.supportedModels=async()=>[{value:'test-claude',displayName:'Claude test',supportsEffort:true,supportedEffortLevels:['low','high']}];q.supportedCommands=async()=>[{name:'compact',description:'Compact history'}];q.close=()=>{};return q;
  }};
- const context={extensionUri:{fsPath:root},globalStorageUri:{fsPath:directory},globalState:{get:(_k,d)=>d},workspaceState:{get:(_k,d)=>d}};
+ const workspaceValues=new Map();
+ const context={extensionUri:{fsPath:root},globalStorageUri:{fsPath:directory},globalState:{get:(_k,d)=>d},workspaceState:{get:(k,d)=>workspaceValues.get(k)||d,update:async(k,v)=>{workspaceValues.set(k,JSON.parse(JSON.stringify(v)));}}};
  const vscode={window:{showWarningMessage:async(...args)=>{requests.push({warning:args[0]});return continueSeparate?args[2]:undefined;}},workspace:{workspaceFolders:[{uri:{fsPath:directory}}],getConfiguration:()=>({get:(_k,d)=>d})},extensions:{getExtension:()=>undefined},env:{language:'en'},Uri:{joinPath:(u,...p)=>({fsPath:path.join(u.fsPath,...p)})}};
  const exports={};
  vm.runInNewContext(fs.readFileSync(path.join(root,'dist/extension.js'),'utf8').replaceAll('new AppServer(', liveCodex?'new AppServer(':'new TestServer(')+'\nexports.ChatPanel=ChatPanel;', {exports,TestServer,Buffer,process,setTimeout,clearTimeout,setInterval,clearInterval,AbortController,require:n=>n==='vscode'?vscode:n==='./i18n'?{t:(k,args)=>k+(args?JSON.stringify(args):''),localization:()=>({language:'en'})}:n==='./claude'?{...localRequire(n),claudeSdk:async()=>sdk}:n==='./windows'?{attachmentPaths:async paths=>paths}:localRequire(n)});
@@ -160,7 +161,7 @@ it('discards late feature discovery after switching agents and retains partial r
   const loading=chat.loadAgentActions();await wait(()=>!!resolve);
   assert.ok(chat.actions.some(a=>a.label==='safe'));
   await chat.selectProvider('claude');resolve({marketplaces:[{plugins:[{id:'late',name:'late',installed:true,enabled:true}]}]});await loading;
-  assert.equal(chat.actions.length,0);assert.equal(chat.actionErrors.length,0);
+  assert.ok(chat.actions.some(a=>a.label.includes('compact')));assert.ok(!chat.actions.some(a=>a.label==='late'));assert.equal(chat.actionErrors.length,0);
  }finally{resolve?.({});await f.cleanup();}
 });
 it('third-party actions insert a draft prompt without running the adapter',async()=>{
@@ -230,7 +231,39 @@ it('stores dropped file bytes and exposes them as an attachment',async()=>{
   assert.ok(chat.selectedFiles.has(attachment.path));
   await chat.send('Read the attachment',[attachment]);await wait(()=>!chat.busy);
   assert.ok(f.requests.find(r=>r.method==='turn/start').value.input.some(input=>input.type==='mention'&&input.path===attachment.path));
-  await chat.selectProvider('claude');await chat.send('Read it too',[attachment]);
+  await chat.selectProvider('claude');
+  const reopened=f.create(chat.id);await wait(()=>!reopened.initializing);
+  assert.ok(reopened.selectedFiles.has(attachment.path));
+  await reopened.fromView({type:'send',text:'Read it too',files:[attachment]});
   assert.ok(JSON.stringify(f.requests.find(r=>r.provider==='claude').input).includes(attachment.path));
+ }finally{await f.cleanup();}
+});
+it('switches complete provider controls without leaking permissions or losing staged features',async()=>{
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);
+  await chat.fromView({type:'setPermissionMode',mode:'full'});
+  chat.planning=true;chat.pendingGoal='Finish the tests';
+  chat.selectedActions=[{id:'skill:test',label:'Test',group:'skills',input:{type:'skill',name:'test',path:'/test'}}];
+  await chat.selectProvider('claude');
+  assert.equal(chat.permissionMode,'ask');assert.equal(chat.claudeMode,'default');
+  assert.equal(chat.planning,false);assert.equal(chat.selectedActions.length,0);
+  assert.equal(chat.models[0].model,'test-claude');
+  await chat.fromView({type:'selectModel',model:'test-claude',effort:'high'});
+  await chat.fromView({type:'setPermissionMode',mode:'plan'});
+  await chat.send('Plan a review');await wait(()=>!chat.busy);
+  const request=f.requests.find(r=>r.provider==='claude');
+  assert.equal(request.options.permissionMode,'plan');assert.equal(request.options.effort,'high');
+  assert.equal(request.options.allowDangerouslySkipPermissions,false);
+  await chat.selectProvider('codex');
+  assert.equal(chat.permissionMode,'full');assert.equal(chat.planning,true);
+  assert.equal(chat.pendingGoal,'Finish the tests');assert.equal(chat.selectedActions[0].id,'skill:test');
+  await chat.selectProvider('claude');
+  assert.equal(chat.claudeMode,'plan');assert.equal(chat.effort,'high');
+  const reopened=f.create(chat.id);await wait(()=>!reopened.initializing);assert.equal(reopened.claudeMode,'plan');assert.equal(reopened.effort,'high');
+  for(const mode of ['acceptEdits','dontAsk','auto','bypassPermissions','default']){
+   await chat.fromView({type:'setPermissionMode',mode});await chat.send('Review');await wait(()=>!chat.busy);
+   const last=f.requests.filter(r=>r.provider==='claude').at(-1);
+   assert.equal(last.options.permissionMode,mode);assert.equal(last.options.allowDangerouslySkipPermissions,mode==='bypassPermissions');
+  }
  }finally{await f.cleanup();}
 });

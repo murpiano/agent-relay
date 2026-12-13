@@ -230,5 +230,15 @@
   "ui.native_session_busy": "This chat is open in another Codex window. Continue in a separate session with the shared conversation history?",
   "ui.continue_separate": "Continue in a separate session",
   "ui.native_session_cancelled": "Message not sent. Close the other Codex chat, or send again and choose a separate session.",
-  "ui.drop_files_only": "Drop files, not folders."
+  "ui.drop_files_only": "Drop files, not folders.",
+  "ui.claude_default": "Ask permissions",
+  "ui.claude_default_detail": "Use Claude permission rules and ask when needed.",
+  "ui.claude_edits": "Accept edits",
+  "ui.claude_edits_detail": "Accept file edits; ask for other restricted actions.",
+  "ui.claude_plan_detail": "Explore and plan without implementing changes.",
+  "ui.claude_auto_detail": "Claude reviews actions automatically. Availability depends on your account.",
+  "ui.claude_deny": "Do not ask",
+  "ui.claude_deny_detail": "Deny actions that would require approval.",
+  "ui.agent_permissions": "Agent permissions",
+  "ui.agent_full_warning": "The selected agent can execute commands and change files without approval."
 }
