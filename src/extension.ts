@@ -657,7 +657,7 @@ class ChatPanel {
       }
       if (message.type === 'filePickerOpen') await this.openFilePicker();
       if (message.type === 'pasteNativeClipboard') await this.pasteNativeClipboard(message.requestId, !!message.silent);
-      if (message.type === 'pasteDataFiles') await this.pasteDataFiles(Array.isArray(message.files) ? message.files : []);
+      if (message.type === 'pasteDataFiles') await this.pasteDataFiles(Array.isArray(message.files) ? message.files : [], agentDescriptors().some(agent => agent.id === message.provider) ? message.provider : this.provider);
       if (message.type === 'dropPaths' && Array.isArray(message.paths)) await this.attachFiles(message.paths);
       if (message.type === 'pasteUris') {
         const authority = vscode.workspace.workspaceFolders?.[0]?.uri.authority;
@@ -709,8 +709,7 @@ class ChatPanel {
     }
   }
 
-  private async pasteDataFiles(files: Json[]): Promise<void> {
-    const provider = this.provider;
+  private async pasteDataFiles(files: Json[], provider = this.provider): Promise<void> {
     const directory = path.join(this.context.globalStorageUri.fsPath, 'pasted-files');
     await mkdir(directory, { recursive: true });
     const names = new Map<string, string>();
