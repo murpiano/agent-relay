@@ -1,10 +1,11 @@
 {
   "language.auto": "Как в VS Code",
-  "language.description": "Язык интерфейса Codex Claude UI. Применяется сразу к открытым чатам.",
+  "language.description": "Язык интерфейса Agent Chat. Применяется сразу к открытым чатам.",
   "executable.description": "Путь к исполняемому файлу Codex CLI",
-  "command.open": "Codex Claude UI: Открыть сеансы",
-  "command.new": "Codex Claude UI: Новый чат",
-  "command.settings": "Codex Claude UI: Настройки",
-  "command.files": "Codex Claude UI: Добавить файлы",
-  "view.sessions": "Сеансы"
+  "command.open": "Agent Chat: Открыть сеансы",
+  "command.new": "Agent Chat: Новый чат",
+  "command.settings": "Agent Chat: Настройки",
+  "command.files": "Agent Chat: Добавить файлы",
+  "view.sessions": "Сеансы",
+  "claudeExecutable.description": "Путь к Claude Code. Если не задан, используется исполняемый файл расширения Claude Code или claude из PATH."
 }

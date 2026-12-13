@@ -1,10 +1,11 @@
 {
   "language.auto": "Follow VS Code",
-  "language.description": "Interface language for Codex Claude UI. Changes apply immediately to open chats.",
+  "language.description": "Interface language for Agent Chat. Changes apply immediately to open chats.",
   "executable.description": "Path to the Codex CLI executable",
-  "command.open": "Codex Claude UI: Open sessions",
-  "command.new": "Codex Claude UI: New chat",
-  "command.settings": "Codex Claude UI: Settings",
-  "command.files": "Codex Claude UI: Add files",
-  "view.sessions": "Sessions"
+  "command.open": "Agent Chat: Open sessions",
+  "command.new": "Agent Chat: New chat",
+  "command.settings": "Agent Chat: Settings",
+  "command.files": "Agent Chat: Add files",
+  "view.sessions": "Sessions",
+  "claudeExecutable.description": "Path to Claude Code. When empty, use the installed Claude Code extension executable or claude from PATH."
 }

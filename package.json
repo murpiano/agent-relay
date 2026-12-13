@@ -1,7 +1,7 @@
 {
   "name": "codex-claude-ui",
-  "displayName": "Codex Claude UI",
-  "description": "Keep Codex chats in editor tabs. Search and organize sessions, attach files, and switch between English and Russian.",
+  "displayName": "Agent Chat",
+  "description": "One conversation across coding agents. Switch between Codex, Claude Code, and adapter-provided agents while keeping shared history.",
   "version": "0.1.0",
   "publisher": "murpiano",
   "private": true,
@@ -25,7 +25,7 @@
       "activitybar": [
         {
           "id": "codexConversation",
-          "title": "Codex Claude UI",
+          "title": "Agent Chat",
           "icon": "resources/logo/activity-icon.svg"
         }
       ]
@@ -75,7 +75,7 @@
       ]
     },
     "configuration": {
-      "title": "Codex Claude UI",
+      "title": "Agent Chat",
       "properties": {
         "codexConversation.executable": {
           "type": "string",
@@ -92,11 +92,17 @@
           "enumItemLabels": [
             "%language.auto%",
             "English",
-            "Русский"
+            "\u0420\u0443\u0441\u0441\u043a\u0438\u0439"
           ],
           "default": "auto",
           "scope": "application",
           "description": "%language.description%"
+        },
+        "codexConversation.claudeExecutable": {
+          "type": "string",
+          "default": "",
+          "description": "%claudeExecutable.description%",
+          "scope": "machine"
         }
       }
     }
@@ -118,6 +124,7 @@
     "typescript": "^5.8.0"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.346",
     "markdown-it": "^14.1.0"
   },
   "license": "MIT",
@@ -132,9 +139,10 @@
   },
   "keywords": [
     "codex",
+    "claude",
+    "agents",
     "chat",
-    "sessions",
-    "ai"
+    "sessions"
   ],
   "extensionKind": [
     "workspace"

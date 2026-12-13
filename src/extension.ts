@@ -1,3 +1,6 @@
+import { adapters, agentDescriptors, registerAgent, AgentChatApi } from './agents';
+import { ConversationStore, Conversation, ChatMessage, Provider, importedId, newConversation, transferContext, exportConversation, importConversation } from './conversations';
+import { claudeSdk, claudeSessions, claudeMessages, readClaudeSession } from './claude';
 import { localization, t } from './i18n';
 import * as vscode from 'vscode';
 import { ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
@@ -10,7 +13,7 @@ import MarkdownIt from 'markdown-it';
 import { clipboardWindowsFiles, isWindowsDesktop, pickWindowsFiles } from './windows';
 
 type Json = Record<string, any>;
-type Message = { id: string; kind: 'user' | 'assistant' | 'tool' | 'divider'; text: string; images?: { path: string; name: string }[]; phase?: string; title?: string; status?: string; timestamp?: number; durationMs?: number };
+type Message = ChatMessage;
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 type PermissionMode = 'ask' | 'approve' | 'full';
 type ReasoningMode = 'detailed' | 'compact';
@@ -63,7 +66,7 @@ class AppServer {
       this.ready = undefined;
     });
     const init = await this.request('initialize', {
-      clientInfo: { name: 'codex_claude_ui', title: 'Codex Claude UI', version: vscode.extensions.getExtension('murpiano.codex-claude-ui')?.packageJSON.version || '0.1.0' },
+      clientInfo: { name: 'codex_claude_ui', title: 'Agent Chat', version: vscode.extensions.getExtension('murpiano.codex-claude-ui')?.packageJSON.version || '0.1.0' },
       capabilities: { experimentalApi: true, requestAttestation: false }
     });
     if (!init) throw new Error(t("ui.codex_app_server_did_not_initialize"));
@@ -95,7 +98,7 @@ class AppServer {
     this.process?.stdin.write(JSON.stringify({ id, result }) + '\n');
   }
 
-  dispose(): void { this.process?.kill(); }
+  dispose(): void { this.onEvent = () => {}; this.failAll(new Error("Connection closed")); this.process?.kill(); }
 }
 
 function webviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, script: string): string {
@@ -120,8 +123,9 @@ class SessionsView implements vscode.WebviewViewProvider {
   private loading = false;
   private error = '';
   private activeThreadId?: string;
+  private store: ConversationStore;
 
-  constructor(private readonly context: vscode.ExtensionContext, private readonly openThread: (id: string, title?: string) => void, private readonly newChat: () => void, private readonly renameOpenThread: (id: string, title: string) => void, private readonly closeOpenThread: (id: string) => void, private readonly onReasoningModeChange: (value: ReasoningMode) => void, private readonly onShowAnswerDotsChange: (value: boolean) => void) {}
+  constructor(private readonly context: vscode.ExtensionContext, private readonly openThread: (id: string, title?: string) => void, private readonly newChat: () => void, private readonly renameOpenThread: (id: string, title: string) => void, private readonly closeOpenThread: (id: string) => void, private readonly onReasoningModeChange: (value: ReasoningMode) => void, private readonly onShowAnswerDotsChange: (value: boolean) => void) { this.store = new ConversationStore(path.join(context.globalStorageUri.fsPath, "conversations")); }
 
   async resolveWebviewView(view: vscode.WebviewView): Promise<void> {
     this.view = view;
@@ -129,7 +133,7 @@ class SessionsView implements vscode.WebviewViewProvider {
     view.webview.onDidReceiveMessage(message => void this.fromView(message));
     view.onDidDispose(() => { this.view = undefined; });
     this.postState();
-    try { await this.connect(); await this.refresh(); } catch (error) { this.report(error); }
+    try { await this.refresh(); } catch (error) { this.report(error); }
   }
 
   private async connect(): Promise<void> {
@@ -153,14 +157,15 @@ class SessionsView implements vscode.WebviewViewProvider {
 
   async refresh(loadMore = false): Promise<void> {
     if (this.loading) return;
-    await this.connect();
     this.loading = true;
     this.error = '';
     this.postState();
     try {
+      try { await this.connect(); } catch (error) { this.error = String(error); }
+      const request = (method: string, params: Json) => this.server ? this.server.request(method, params) : Promise.reject(new Error("Codex unavailable"));
       const requests = loadMore
-        ? [this.server!.request('thread/list', { limit: 100, sortKey: 'updated_at', currentAccountOnly: true, cursor: this.nextCursor })]
-        : [this.server!.request('account/read', {}), this.server!.request('account/rateLimits/read', {}), this.server!.request('threadSection/list', { limit: 100 }), this.server!.request('thread/list', { limit: 100, sortKey: 'updated_at', currentAccountOnly: true })];
+        ? [request('thread/list', { limit: 100, sortKey: 'updated_at', currentAccountOnly: true, cursor: this.nextCursor })]
+        : [request('account/read', {}), request('account/rateLimits/read', {}), request('threadSection/list', { limit: 100 }), request('thread/list', { limit: 100, sortKey: 'updated_at', currentAccountOnly: true })];
       const results = await Promise.allSettled(requests);
       if (!loadMore && results[0].status === 'fulfilled') {
         const account = results[0].value.account;
@@ -173,18 +178,23 @@ class SessionsView implements vscode.WebviewViewProvider {
       if (!loadMore && results[2].status === 'fulfilled') {
         const sections: Json[] = [...(results[2].value.data || [])];
         let cursor = results[2].value.nextCursor;
-        while (cursor) { const page = await this.server!.request('threadSection/list', { limit: 100, cursor }); sections.push(...(page.data || [])); cursor = page.nextCursor; }
+        while (cursor) { const page = await request('threadSection/list', { limit: 100, cursor }); sections.push(...(page.data || [])); cursor = page.nextCursor; }
         this.sections = sections.filter(section => section.name !== 'Pinned');
         this.sectionsLoaded = true;
       }
       const list = results[loadMore ? 0 : 3];
       if (list.status === 'fulfilled') {
-        const incoming = (Array.isArray(list.value.data) ? list.value.data : []).map((thread: Json) => ({ id: thread.id, name: thread.name, preview: thread.preview, cwd: thread.cwd, updatedAt: thread.updatedAt, model: thread.model, sectionId: thread.section?.id || null }));
+        const incoming = (Array.isArray(list.value.data) ? list.value.data : []).map((thread: Json) => ({ id: thread.id, name: thread.name, preview: thread.preview, cwd: thread.cwd, updatedAt: thread.updatedAt, model: thread.model, provider: 'codex', sectionId: thread.section?.id || null }));
         this.threads = loadMore ? [...this.threads, ...incoming.filter((thread: Json) => !this.threads.some(existing => existing.id === thread.id))] : incoming;
         this.nextCursor = list.value.nextCursor || null;
       }
       const failures = results.filter(result => result.status === 'rejected') as PromiseRejectedResult[];
       if (failures.length) this.error = failures.map(result => result.reason instanceof Error ? result.reason.message : String(result.reason)).join('; ');
+      const shared = await this.store.list();
+      const linked = new Set(shared.flatMap(chat => Object.entries(chat.bindings).map(([provider, binding]) => provider + ':' + binding!.id)));
+      let nativeClaude: Json[] = [];
+      try { nativeClaude = await claudeSessions(); } catch (error) { this.error += '\nClaude: ' + String(error); }
+      this.threads = [...this.threads.filter(thread => !thread.id.startsWith('shared:') && !thread.id.startsWith('claude:') && !linked.has('codex:' + thread.id)), ...nativeClaude.filter(thread => !linked.has(thread.id)), ...shared.filter(chat => !chat.archived).map(chat => ({ id: chat.id, name: chat.name, cwd: chat.cwd, updatedAt: chat.updatedAt, sectionId: chat.sectionId || null, provider: chat.provider, shared: true }))].sort((a, b) => b.updatedAt - a.updatedAt);
     } finally { this.loading = false; this.postState(); }
   }
 
@@ -234,6 +244,11 @@ class SessionsView implements vscode.WebviewViewProvider {
     const info = await vscode.workspace.fs.stat(picked[0]);
     if (info.size > 320 * 1024 * 1024) throw new Error(t("ui.import_file_exceeds_320_mb"));
     const bundle = JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(picked[0])).toString('utf8'));
+    if (bundle?.format === 'shared-agent-chat' && bundle.version === 1) {
+      const chat = await importConversation(bundle, workspaceCwd(), path.join(this.context.globalStorageUri.fsPath, 'imported-chats'));
+      await this.store.save(chat); await this.refresh(); this.openThread(chat.id, chat.name); return;
+    }
+    await this.connect();
     if (bundle?.format !== 'codex-conversation-export' || bundle.version !== 1 || typeof bundle.rollout !== 'string' || typeof bundle.sourceThreadId !== 'string' || !/^[0-9a-f-]{36}$/i.test(bundle.sourceThreadId) || !Array.isArray(bundle.assets)) throw new Error(t("ui.invalid_chat_export_format"));
     const folder = path.join(this.context.globalStorageUri.fsPath, 'imported-chats', crypto.randomUUID());
     await mkdir(folder, { recursive: true });
@@ -276,7 +291,13 @@ class SessionsView implements vscode.WebviewViewProvider {
 
   private async fromView(message: Json): Promise<void> {
     try {
-      if (['createFolder', 'renameFolder', 'deleteFolder', 'moveThread', 'renameThread', 'duplicateThread', 'deleteThread', 'exportThread', 'importThread'].includes(message.type)) await this.connect();
+      if (typeof message.threadId === 'string' && message.threadId.startsWith('shared:') && ['renameThread', 'duplicateThread', 'deleteThread', 'exportThread', 'moveThread'].includes(message.type)) {
+        await this.sharedAction(message); return;
+      }
+      if (typeof message.threadId === 'string' && message.threadId.startsWith('claude:') && !['openThread'].includes(message.type)) {
+        this.openThread(message.threadId, this.thread(message.threadId)?.name); return;
+      }
+      if (['createFolder', 'renameFolder', 'deleteFolder', 'moveThread', 'renameThread', 'duplicateThread', 'deleteThread', 'exportThread'].includes(message.type)) await this.connect();
       if (message.type === 'setLanguage' && ['auto', 'en', 'ru'].includes(message.value)) {
         try {
           await vscode.workspace.getConfiguration('codexConversation').update('language', message.value, vscode.ConfigurationTarget.Global);
@@ -333,10 +354,48 @@ class SessionsView implements vscode.WebviewViewProvider {
       if (message.type === 'importThread') await this.importThread();
     } catch (error) { this.report(error); }
   }
+  private async sharedAction(message: Json): Promise<void> {
+    const release = await this.store.lock(message.threadId);
+    try {
+      const chat = await this.store.load(message.threadId); if (!chat) return;
+      if (message.type === 'renameThread') {
+        const name = await this.folderName(t('ui.chat_name'), chat.name);
+        if (name) { chat.name = name; await this.store.save(chat); this.renameOpenThread(chat.id, name); }
+      }
+      if (message.type === 'moveThread') { chat.sectionId = message.sectionId; await this.store.save(chat); }
+      if (message.type === 'deleteThread' && await vscode.window.showWarningMessage(t('chat.delete_confirm', { name: chat.name }), { modal: true }, t('ui.delete_chat')) === t('ui.delete_chat')) {
+        chat.archived = true; await this.store.save(chat); this.closeOpenThread(chat.id);
+      }
+      if (message.type === 'duplicateThread') {
+        const copy = { ...chat, id: newConversation(chat.cwd).id, bindings: {}, name: t('chat.copy_name', { name: chat.name }), updatedAt: Date.now() / 1000 };
+        await this.store.save(copy); this.openThread(copy.id, copy.name);
+      }
+      if (message.type === 'exportThread') {
+        const destination = await vscode.window.showSaveDialog({ filters: { 'Chat': ['json'] }, saveLabel: t('ui.export_chat') });
+        if (destination) {
+          const bundle = await exportConversation(chat);
+          await vscode.workspace.fs.writeFile(destination, Buffer.from(JSON.stringify(bundle)));
+          const missing = bundle.missingAssets as string[];
+          void vscode.window.showInformationMessage(missing.length ? t('chat.export_missing', { count: missing.length }) : t('ui.chat_exported'));
+        }
+      }
+    } finally { await release(); }
+    await this.refresh();
+  }
   dispose(): void { this.server?.dispose(); }
 }
 
 class ChatPanel {
+  private store: ConversationStore;
+  private conversation?: Conversation;
+  private provider: Provider = 'codex';
+  private initializing = true;
+  private finishing = false;
+  private releaseLock?: () => Promise<void>;
+  private claudeRun?: any;
+  private claudeAbort?: AbortController;
+  private claudePending = new Map<string, (answer: Json) => void>();
+  private disposed = false;
   private server?: AppServer;
   private messages: Message[] = [];
   private turnId?: string;
@@ -370,6 +429,7 @@ class ChatPanel {
     title?: string,
     permissionMode: PermissionMode = 'ask'
   ) {
+    this.store = new ConversationStore(path.join(context.globalStorageUri.fsPath, "conversations"));
     this.permissionMode = permissionMode;
     if (title) panel.title = this.title(title);
     else if (!threadId) this.defaultPanelTitle = panel.title;
@@ -377,14 +437,14 @@ class ChatPanel {
     this.markdown.renderer.rules.image = () => '';
     panel.webview.html = webviewHtml(panel.webview, context, 'view.js');
     panel.webview.onDidReceiveMessage(message => void this.fromView(message));
-    panel.onDidDispose(() => { this.stopReconciliation(); this.server?.dispose(); this.onDisposed(this); });
+    panel.onDidDispose(() => { this.dispose(); this.onDisposed(this); });
     panel.onDidChangeViewState(() => { if (panel.visible && this.busy) void this.reconcileTurn(); });
     this.postState();
     void this.initialize();
   }
 
   private defaultPanelTitle?: string;
-  get id(): string | undefined { return this.threadId; }
+  get id(): string | undefined { return this.conversation?.id || this.threadId; }
   reveal(): void { this.panel.reveal(); }
   addFiles(): Promise<void> { return this.openFilePicker(); }
   renameTitle(value: string): void { this.panel.title = this.title(value); }
@@ -407,12 +467,12 @@ class ChatPanel {
         rendered = { text: message.text, html: this.markdown.render(message.text) };
         this.renderedMarkdown.set(message.id, rendered);
       }
-      return { ...message, html: rendered.html };
+      return { ...message, provider: message.provider || 'codex', html: rendered.html };
     });
   }
   private postState(): void {
     if (this.stateTimer) { clearTimeout(this.stateTimer); this.stateTimer = undefined; }
-    this.post({ type: 'state', localization: localization(), messages: this.serializeMessages(), busy: this.busy, turnStartedAt: this.turnStartedAt, cwd: path.basename(this.activeCwd), connected: !!this.server, threadId: this.threadId, models: this.models, model: this.model, effort: this.effort, tokenUsage: this.tokenUsage, limits: this.limits, permissionMode: this.permissionMode, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
+    this.post({ type: 'state', localization: localization(), messages: this.serializeMessages(), provider: this.provider, providers: agentDescriptors(), busy: this.busy || this.initializing, turnStartedAt: this.turnStartedAt, cwd: path.basename(this.activeCwd), connected: this.provider !== 'codex' ? (this.provider === 'claude' || adapters.has(this.provider)) : !!this.server, threadId: this.id, models: this.models, model: this.model, effort: this.effort, tokenUsage: this.tokenUsage, limits: this.limits, permissionMode: this.permissionMode, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
   }
   private scheduleState(): void {
     if (!this.stateTimer) this.stateTimer = setTimeout(() => { this.stateTimer = undefined; this.post({ type: 'messages', messages: this.serializeMessages() }); }, 32);
@@ -425,7 +485,7 @@ class ChatPanel {
     this.reconciliationTimer = undefined;
   }
   private async reconcileTurn(): Promise<void> {
-    if (!this.busy || !this.threadId || !this.turnId || !this.server || this.reconciling) return;
+    if (this.provider !== 'codex' || !this.busy || !this.threadId || !this.turnId || !this.server || this.reconciling) return;
     const threadId = this.threadId;
     const turnId = this.turnId;
     this.reconciling = true;
@@ -443,13 +503,14 @@ class ChatPanel {
         this.postState();
       }
       if (!['completed', 'failed', 'interrupted'].includes(turn.status) && turn.durationMs == null) return;
-      if (items.length && this.turnStartIndex !== undefined) this.messages.splice(this.turnStartIndex, this.messages.length - this.turnStartIndex, ...items);
+      if (items.length && this.turnStartIndex !== undefined) { const user = this.messages[this.turnStartIndex]; this.messages.splice(this.turnStartIndex, this.messages.length - this.turnStartIndex, ...[user, ...items.filter(m => m.kind !== 'user')].filter(Boolean)); }
       this.completeTurn(turn);
     } catch { /* Live notifications continue; retry the saved turn on the next tick. */ }
     finally { this.reconciling = false; }
   }
-  private completeTurn(turn: Json): void {
-    if (!this.busy) return;
+  private async completeTurn(turn: Json): Promise<void> {
+    if (!this.busy || this.finishing) return;
+    this.finishing = true;
     const durationMs = turn.durationMs ?? (this.turnStartedAt ? Date.now() - this.turnStartedAt * 1000 : null);
     if (durationMs != null && !this.messages.some(message => message.id === turn.id + ':duration')) {
       const divider: Message = { id: turn.id + ':duration', kind: 'divider', text: '', durationMs };
@@ -459,19 +520,47 @@ class ChatPanel {
       }
       this.messages.splice(index < 0 ? this.messages.length : index + 1, 0, divider);
     }
-    this.busy = false;
     this.turnId = undefined;
     this.turnStartedAt = undefined;
     this.turnStartIndex = undefined;
     this.stopReconciliation();
     if (turn.status === 'failed') this.report(new Error(turn.error?.message || t("ui.codex_turn_failed")));
+    await this.finishPersistence(turn.status === 'completed');
+    this.busy = false; this.finishing = false;
     this.postState();
     this.onChanged();
   }
   private report(error: unknown): void { this.post({ type: 'error', text: error instanceof Error ? error.message : String(error) }); }
 
   private async initialize(): Promise<void> {
+    this.initializing = true;
     try {
+      if (this.threadId?.startsWith('shared:')) {
+        this.conversation = await this.store.load(this.threadId);
+        if (!this.conversation || this.conversation.archived) throw new Error(t('ui.chat_unavailable'));
+        this.provider = this.conversation.provider; this.messages = this.conversation.messages;
+        this.cwd = this.activeCwd = this.conversation.cwd;
+        this.threadId = this.conversation.bindings.codex?.id;
+        this.panel.title = this.title(this.conversation.name);
+      } else if (this.threadId?.startsWith('claude:')) {
+        const nativeId = this.threadId.slice(7);
+        const rows = await claudeSessions(); const row = rows.find(row => row.id === this.threadId);
+        this.cwd = this.activeCwd = row?.cwd || this.cwd;
+        this.provider = 'claude'; this.messages = await readClaudeSession(nativeId, path.join(this.context.globalStorageUri.fsPath, 'claude-images'));
+        this.conversation = newConversation(this.cwd, 'claude', importedId('claude', nativeId));
+        this.conversation.messages = this.messages; this.conversation.name = row?.name || this.panel.title;
+        this.conversation.bindings.claude = { id: nativeId, synced: this.messages.length };
+        this.threadId = undefined;
+        const release = await this.store.lock(this.conversation.id);
+        try {
+          const existing = await this.store.load(this.conversation.id);
+          if (existing) { this.conversation = existing; this.messages = existing.messages; this.provider = existing.provider; }
+          else await this.persistConversation();
+        } finally { await release(); }
+        this.onThreadStarted(this.conversation.id, this); this.onChanged();
+      }
+      for (const message of this.messages) for (const image of message.images || []) void this.loadImagePreview(image.path);
+      if (this.provider !== 'codex') { this.models = this.providerModels(); return; }
       await this.connect();
       const [models, limits] = await Promise.allSettled([this.server!.request('model/list', {}), this.server!.request('account/rateLimits/read', {})]);
       if (models.status === 'fulfilled') {
@@ -480,9 +569,9 @@ class ChatPanel {
         if (!this.effort) this.effort = this.models.find(item => item.model === this.model)?.defaultEffort;
       }
       if (limits.status === 'fulfilled') this.limits = { rateLimits: { primary: limits.value.rateLimits?.primary, secondary: limits.value.rateLimits?.secondary } };
-      if (this.threadId) await this.resume();
+      if (this.threadId && !this.conversation) { await this.resume(); await this.adoptCodex(); }
       this.postState();
-    } catch (error) { this.report(error); }
+    } catch (error) { this.report(error); } finally { this.initializing = false; this.postState(); }
   }
 
   private async connect(): Promise<void> {
@@ -511,8 +600,8 @@ class ChatPanel {
     this.activeCwd = resumed.thread?.cwd || this.cwd;
     this.model = resumed.thread?.model || this.model;
     this.effort = resumed.thread?.reasoningEffort || this.effort;
-    const history = await this.server!.request('thread/turns/list', { threadId, sortDirection: 'desc', limit: 50, itemsView: 'full' });
-    const turns: Json[] = (history.data || []).reverse();
+    const turns: Json[] = []; let cursor: string | null = null;
+    do { const history = await this.server!.request('thread/turns/list', { threadId, cursor, sortDirection: 'asc', limit: 100, itemsView: 'full' }); turns.push(...(history.data || [])); cursor = history.nextCursor || null; } while (cursor);
     this.messages = turns.flatMap((turn: Json) => {
       const messages: Message[] = (turn.items || []).map((item: Json) => this.asMessage(item)).filter(Boolean);
       if (turn.durationMs != null) {
@@ -547,7 +636,8 @@ class ChatPanel {
         await this.send(String(message.text || '').trim(), files);
       }
       if (message.type === 'new') await vscode.commands.executeCommand('codexConversation.newChat');
-      if (message.type === 'selectModel') {
+      if (message.type === 'selectProvider') await this.selectProvider(message.provider);
+      if (message.type === 'selectModel' && !this.busy) {
         const selected = this.models.find(item => item.model === message.model);
         if (selected) { this.model = selected.model; this.effort = selected.efforts.includes(message.effort) ? message.effort : selected.defaultEffort; this.postState(); }
       }
@@ -558,11 +648,12 @@ class ChatPanel {
         const files = String(message.uris || '').split(/\r?\n/).filter(uri => uri.startsWith('file://')).map(uri => vscode.Uri.parse(uri).fsPath);
         await this.attachFiles(files);
       }
-      if (message.type === 'setPermissionMode' && ['ask', 'approve', 'full'].includes(message.mode)) {
+      if (message.type === 'setPermissionMode' && !this.busy && ['ask', 'approve', 'full'].includes(message.mode)) {
         this.permissionMode = message.mode;
         this.postState();
       }
-      if (message.type === 'stop' && this.threadId && this.turnId) await this.server?.request('turn/interrupt', { threadId: this.threadId, turnId: this.turnId });
+      if (message.type === 'stop' && this.provider !== 'codex') { this.claudeAbort?.abort(); }
+      if (message.type === 'stop' && this.provider === 'codex' && this.threadId && this.turnId) await this.server?.request('turn/interrupt', { threadId: this.threadId, turnId: this.turnId });
       if (message.type === 'answer') this.answer(message);
       if (message.type === 'openLink') {
         const url = String(message.url || '');
@@ -641,25 +732,234 @@ class ChatPanel {
     } catch { /* Missing historical images remain as filenames. */ }
   }
 
-  private async send(text: string, files: Json[] = []): Promise<void> {
-    if ((!text && !files.length) || this.busy) return;
-    this.busy = true;
-    this.postState();
+  private async persistConversation(): Promise<void> {
+    if (!this.conversation) return;
+    this.conversation.messages = this.messages;
+    this.conversation.provider = this.provider;
+    this.conversation.cwd = this.activeCwd;
+    this.conversation.name = this.panel.title;
+    this.conversation.updatedAt = Date.now() / 1000;
+    await this.store.save(this.conversation);
+  }
+  private async finishPersistence(synced = false): Promise<void> {
+    const release = this.releaseLock;
+    if (!release) return;
+    this.releaseLock = undefined;
     try {
-      await this.connect();
-      if (!this.threadId) {
-        const started = await this.server!.request('thread/start', { cwd: this.cwd, model: this.model });
-        this.threadId = started.thread.id;
-        this.activeCwd = this.cwd;
-        this.onThreadStarted(this.threadId!, this);
+      if (synced && this.conversation?.bindings[this.provider]) this.conversation.bindings[this.provider]!.synced = this.messages.length;
+      await this.persistConversation();
+    } catch (error) { this.report(error); }
+    finally { await release(); }
+    this.onChanged();
+  }
+  private async adoptCodex(): Promise<void> {
+    if (this.conversation || !this.threadId) return;
+    this.conversation = newConversation(this.activeCwd, 'codex', importedId('codex', this.threadId));
+    this.messages = this.messages.map(message => ({ ...message, provider: 'codex' }));
+    this.conversation.bindings.codex = { id: this.threadId, synced: this.messages.length };
+    const release = await this.store.lock(this.conversation.id);
+    try {
+      const existing = await this.store.load(this.conversation.id);
+      if (existing) { this.conversation = existing; this.messages = existing.messages; this.provider = existing.provider; }
+      else await this.persistConversation();
+    } finally { await release(); }
+    this.onThreadStarted(this.conversation.id, this); this.onChanged();
+  }
+  private async ensureConversation(): Promise<void> {
+    if (this.conversation) return;
+    this.conversation = newConversation(this.activeCwd, this.provider);
+    await this.persistConversation(); this.onThreadStarted(this.conversation.id, this);
+  }
+  private async selectProvider(provider: unknown): Promise<void> {
+    if (this.initializing || this.busy || !agentDescriptors().some(agent => agent.id === provider) || this.provider === provider) return;
+    this.initializing = true; this.postState();
+    try {
+    await this.ensureConversation();
+    const release = await this.store.lock(this.conversation!.id);
+    try {
+      const current = await this.store.load(this.conversation!.id);
+      if (current) { this.conversation = current; this.messages = current.messages; }
+      this.provider = provider as Provider; this.model = undefined; this.effort = undefined;
+      this.tokenUsage = null; this.limits = null; this.models = [];
+      this.server?.dispose(); this.server = undefined;
+      if (provider !== 'codex') this.models = this.providerModels();
+      await this.persistConversation();
+    } finally { await release(); }
+    this.postState(); this.onChanged();
+    if (provider === 'codex') await this.initialize();
+    } finally { this.initializing = false; this.postState(); }
+  }
+  refreshAgents(): void { this.postState(); }
+  private providerModels(): Json[] {
+    return adapters.get(this.provider)?.models?.map(model => ({ model: model.id, displayName: model.label, efforts: [] })) || [{ model: '', displayName: t('ui.agent_default'), efforts: [] }];
+  }
+  private async sendAdapter(prompt: string, files: Json[]): Promise<void> {
+    const adapter = adapters.get(this.provider);
+    if (!adapter) throw new Error('Agent adapter unavailable: ' + this.provider);
+    const abort = this.claudeAbort = new AbortController();
+    let completed = false;
+    try {
+      for await (const event of adapter.run({
+        prompt, cwd: this.activeCwd, sessionId: this.conversation!.bindings[this.provider]?.id,
+        model: this.model, files: files.map(file => ({ path: file.path, name: file.name, image: file.image })),
+        signal: abort.signal, permissionMode: this.permissionMode,
+        requestPermission: (tool, input) => this.claudePermission(tool, input, { signal: abort.signal }) as any
+      })) {
+        if (abort.signal.aborted || this.disposed) break;
+        if (event.type === 'session') {
+          if (typeof event.id !== 'string' || !event.id) throw new Error('Adapter returned an invalid session ID');
+          const old = this.conversation!.bindings[this.provider];
+          this.conversation!.bindings[this.provider] = { id: event.id, synced: old?.id === event.id ? old.synced : 0 };
+        } else if (event.type === 'message') {
+          const message = event.message;
+          if (!['assistant', 'tool'].includes(message.kind) || typeof message.text !== 'string' || typeof message.id !== 'string') throw new Error('Adapter returned an invalid message');
+          const item: Message = { id: this.provider + ':' + this.turnId + ':' + message.id, kind: message.kind, text: message.text, provider: this.provider, title: message.title, status: message.status, phase: message.phase };
+          const index = this.messages.findIndex(row => row.id === item.id);
+          if (index >= 0) this.messages[index] = item; else this.messages.push(item);
+        } else if (event.type === 'done') { completed = true; break; }
+        await this.persistConversation(); this.scheduleState();
+      }
+      if (!completed && !abort.signal.aborted && !this.disposed) throw new Error('Agent ended without completing its response');
+      if (completed) {
+        const last = this.messages.slice(this.turnStartIndex).filter(message => message.kind === 'assistant').at(-1);
+        if (last) last.phase = 'final_answer';
+      }
+    } finally {
+      this.claudeAbort = undefined;
+      for (const resolve of this.claudePending.values()) resolve({ cancelled: true });
+      await this.completeTurn({ id: this.turnId, status: completed ? 'completed' : 'interrupted' });
+    }
+  }
+  private claudeExecutable(): string {
+    const configured = vscode.workspace.getConfiguration('codexConversation').get<string>('claudeExecutable', '').trim();
+    if (configured) return configured;
+    const extension = vscode.extensions.getExtension('anthropic.claude-code');
+    return extension ? path.join(extension.extensionPath, 'resources', 'native-binary', process.platform === 'win32' ? 'claude.exe' : 'claude') : 'claude';
+  }
+  private async claudePermission(tool: string, input: Json, options: Json): Promise<Json> {
+    const key = 'claude:' + crypto.randomUUID();
+    return new Promise(resolve => {
+      const finish = (result: Json) => {
+        this.claudePending.delete(key); options.signal?.removeEventListener('abort', abort);
+        this.post({ type: 'questionResolved', key }); resolve(result);
+      };
+      const abort = () => finish({ behavior: 'deny', message: 'Request cancelled' });
+      if (options.signal?.aborted || this.disposed) { abort(); return; }
+      options.signal?.addEventListener('abort', abort, { once: true });
+      this.claudePending.set(key, answer => {
+        if (answer.cancelled) { abort(); return; }
+        if (tool === 'AskUserQuestion') {
+          const questions = input.questions || [];
+          if (!answer.answers || questions.some((_: Json, index: number) => !String(answer.answers[String(index)] || '').trim())) return;
+          const answers: Json = {};
+          questions.forEach((question: Json, index: number) => { answers[question.question] = String(answer.answers[String(index)]); });
+          finish({ behavior: 'allow', updatedInput: { ...input, answers } });
+        } else if (['accept', 'decline'].includes(answer.decision)) {
+          finish(answer.decision === 'accept' ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'User declined this operation' });
+        }
+      });
+      if (tool === 'AskUserQuestion') this.post({ type: 'question', key, questions: (input.questions || []).map((q: Json, index: number) => ({ id: String(index), header: q.header, question: q.question, options: q.options || [], isOther: true })) });
+      else this.post({ type: 'approval', key, title: t('ui.agent_tool_approval', { tool }), detail: JSON.stringify(input, null, 2), availableDecisions: ['decline', 'accept'] });
+    });
+  }
+  private async sendClaude(prompt: string, files: Json[]): Promise<void> {
+    const sdk = await claudeSdk();
+    if (this.disposed) throw new Error('Chat closed');
+    this.claudeAbort = new AbortController();
+    const content: Json[] = [{ type: 'text', text: prompt }];
+    for (const file of files) {
+      if (file.image) content.push({ type: 'image', source: { type: 'base64', media_type: imageMime(file.path), data: (await readFile(file.path)).toString('base64') } });
+      else content.push({ type: 'text', text: `Attached file: ${file.path}` });
+    }
+    const input = async function* () { yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '' }; };
+    const query = sdk.query({ prompt: input(), options: {
+      cwd: this.activeCwd, pathToClaudeCodeExecutable: this.claudeExecutable(),
+      resume: this.conversation?.bindings.claude?.id, model: this.model || undefined,
+      systemPrompt: { type: 'preset', preset: 'claude_code' }, settingSources: ['user', 'project', 'local'],
+      includePartialMessages: true, abortController: this.claudeAbort,
+      permissionMode: this.permissionMode === 'full' ? 'bypassPermissions' : this.permissionMode === 'approve' ? 'auto' : 'default',
+      allowDangerouslySkipPermissions: this.permissionMode === 'full',
+      canUseTool: (tool: string, value: Json, options: Json) => this.claudePermission(tool, value, options)
+    } });
+    this.claudeRun = query;
+    let streamId = '', resultReceived = false;
+    const update = (item: Message) => {
+      const index = this.messages.findIndex(m => m.id === item.id);
+      if (index >= 0) this.messages[index] = { ...this.messages[index], ...item };
+      else this.messages.push(item);
+    };
+    try {
+      for await (const event of query) {
+        if (this.disposed) break;
+        if (event.type === 'system' && event.subtype === 'init') {
+          this.conversation!.bindings.claude = { id: event.session_id, synced: this.conversation!.bindings.claude?.synced || 0 };
+          this.model = event.model;
+          void query.supportedModels().then((models: Json[]) => { if (this.provider === 'claude') { this.models = models.map(m => ({ model: m.value, displayName: m.displayName, efforts: [] })); this.postState(); } }).catch(() => {});
+          await this.persistConversation();
+        }
+        if (event.parent_tool_use_id) continue;
+        if (event.type === 'stream_event') {
+          if (event.event.type === 'message_start') streamId = 'claude:' + event.event.message.id;
+          if (event.event.type === 'content_block_delta' && event.event.delta?.type === 'text_delta' && streamId) {
+            const previous = this.messages.find(m => m.id === streamId);
+            update({ id: streamId, kind: 'assistant', provider: 'claude', text: (previous?.text || '') + event.event.delta.text, phase: 'commentary' }); this.scheduleState();
+          }
+        }
+        if (event.type === 'assistant' || event.type === 'user') {
+          for (const item of claudeMessages(event)) { if (item.kind !== 'user') update({ ...item, phase: item.kind === 'assistant' ? 'commentary' : item.phase }); }
+          this.postState(); await this.persistConversation();
+        }
+        if (event.type === 'result') {
+          resultReceived = true;
+          const answer = this.messages.slice(this.turnStartIndex).filter(m => m.kind === 'assistant').at(-1);
+          if (answer) answer.phase = 'final_answer';
+          else if (event.result) update({ id: crypto.randomUUID(), kind: 'assistant', provider: 'claude', text: event.result, phase: 'final_answer' });
+          this.tokenUsage = { last: { inputTokens: event.usage?.input_tokens, outputTokens: event.usage?.output_tokens, totalTokens: (event.usage?.input_tokens || 0) + (event.usage?.output_tokens || 0) } };
+          if (event.is_error) this.report(new Error((event.errors || []).join('\n') || event.result || t('ui.agent_failed')));
+        }
+      }
+      if (!resultReceived && !this.claudeAbort.signal.aborted && !this.disposed) throw new Error(t('ui.agent_failed'));
+    } finally {
+      this.claudeRun = undefined; this.claudeAbort = undefined;
+      for (const [key, resolve] of this.claudePending) resolve({ cancelled: true });
+      this.claudePending.clear();
+      await this.completeTurn({ id: this.turnId, status: resultReceived ? 'completed' : 'interrupted' });
+    }
+  }
+
+  private async send(text: string, files: Json[] = []): Promise<void> {
+    if ((!text && !files.length) || this.busy || this.initializing) return;
+    this.busy = true; this.postState();
+    let accepted = false;
+    try {
+      await this.ensureConversation();
+      this.releaseLock = await this.store.lock(this.conversation!.id);
+      const latest = await this.store.load(this.conversation!.id);
+      if (latest) { this.conversation = latest; this.messages = latest.messages; }
+      if (this.conversation!.archived) throw new Error(t('ui.chat_unavailable'));
+      if (this.provider !== 'codex' && this.provider !== 'claude' && !adapters.has(this.provider)) throw new Error('Agent adapter unavailable: ' + this.provider);
+      const handoff = transferContext(this.conversation!, this.provider);
+      if (this.provider === 'codex') {
+        await this.connect();
+        this.threadId = this.conversation!.bindings.codex?.id;
+        if (this.threadId) await this.server!.request('thread/resume', { threadId: this.threadId });
+        else {
+          const started = await this.server!.request('thread/start', { cwd: this.activeCwd, model: this.model });
+          this.threadId = started.thread.id;
+          this.conversation!.bindings.codex = { id: this.threadId!, synced: 0 };
+        }
       }
       if (!this.messages.some(message => message.kind === 'user')) this.panel.title = this.title(text || files.map(file => file.name).join(', '));
       this.turnStartIndex = this.messages.length;
-      this.messages.push({ id: crypto.randomUUID(), kind: 'user', text: [text, ...files.filter(file => !file.image).map(file => file.name)].filter(Boolean).join('\n'), images: files.filter(file => file.image).map(file => ({ path: file.path, name: file.name })), timestamp: Date.now() / 1000 });
-      this.postState();
-      this.onChanged();
+      this.turnStartedAt = Date.now() / 1000; this.turnId = crypto.randomUUID();
+      this.messages.push({ id: crypto.randomUUID(), kind: 'user', provider: this.provider, text: [text, ...files.filter(file => !file.image).map(file => file.path)].filter(Boolean).join('\n'), images: files.filter(file => file.image).map(file => ({ path: file.path, name: file.name })), timestamp: Date.now() / 1000 });
+      await this.persistConversation(); this.postState(); this.onChanged(); accepted = true;
+      if (this.disposed) throw new Error('Chat closed');
+      for (const file of files) this.selectedFiles.delete(file.path);
+      if (this.provider === 'claude') { await this.sendClaude(handoff + text, files); return; }
+      if (this.provider !== 'codex') { await this.sendAdapter(handoff + text, files); return; }
       const input: Json[] = [];
-      if (text) input.push({ type: 'text', text, text_elements: [] });
+      if (handoff || text) input.push({ type: 'text', text: handoff + text, text_elements: [] });
       for (const file of files) input.push(file.image ? { type: 'localImage', path: file.path } : { type: 'mention', name: file.name, path: file.path });
       const workspace = { type: 'workspaceWrite', writableRoots: [this.activeCwd], networkAccess: false };
       const permissions = this.permissionMode === 'full'
@@ -668,13 +968,20 @@ class ChatPanel {
           ? { approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', sandboxPolicy: workspace }
           : { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: workspace };
       const result = await this.server!.request('turn/start', { threadId: this.threadId, input, model: this.model, effort: this.effort, ...permissions });
-      for (const file of files) this.selectedFiles.delete(file.path);
       this.turnId = result.turn?.id;
       if (this.busy) { this.startReconciliation(); void this.reconcileTurn(); }
-    } catch (error) { this.busy = false; this.stopReconciliation(); this.postState(); throw error; }
+    } catch (error) {
+      this.busy = false; this.stopReconciliation();
+      if (!accepted) this.post({ type: 'sendFailed', text, files });
+      if (this.releaseLock) await this.persistConversation().catch(e => this.report(e));
+      const release = this.releaseLock; this.releaseLock = undefined; await release?.();
+      this.postState(); throw error;
+    }
   }
 
   private answer(message: Json): void {
+    const claude = this.claudePending.get(String(message.key));
+    if (claude) { claude(message); return; }
     const pending = this.questions.get(String(message.key));
     if (!pending) return;
     if (message.answers) {
@@ -693,7 +1000,7 @@ class ChatPanel {
 
   private onServerEvent(event: Json): void {
     const p = event.params || {};
-    if (event.method === 'transport/error') { this.server = undefined; this.busy = false; this.stopReconciliation(); this.report(new Error(p.message)); this.postState(); return; }
+    if (event.method === 'transport/error') { this.server = undefined; this.busy = false; this.stopReconciliation(); this.report(new Error(p.message)); void this.finishPersistence(); this.postState(); return; }
     if (event.id !== undefined) {
       const key = String(event.id);
       if (event.method === 'item/tool/requestUserInput') {
@@ -716,12 +1023,13 @@ class ChatPanel {
       let item = this.messages.find(m => m.id === p.itemId);
       if (!item) { item = { id: p.itemId, kind: 'assistant', text: '', phase: 'commentary' }; this.messages.push(item); }
       item.text += p.delta || '';
-      this.scheduleState();
+      item.provider = 'codex'; this.scheduleState();
     }
     if (event.method === 'item/started' || event.method === 'item/completed') {
       const item = this.asMessage(p.item || {});
       if (item) {
         const index = this.messages.findIndex(m => m.id === item.id);
+        item.provider = 'codex';
         if (index >= 0) this.messages[index] = item;
         else if (item.kind !== 'user') this.messages.push(item);
         this.postState();
@@ -729,10 +1037,10 @@ class ChatPanel {
     }
     if (event.method === 'turn/completed') this.completeTurn(p.turn || { id: this.turnId });
   }
-  dispose(): void { if (this.stateTimer) clearTimeout(this.stateTimer); this.stopReconciliation(); this.server?.dispose(); }
+  dispose(): void { this.disposed = true; if (this.stateTimer) clearTimeout(this.stateTimer); this.stopReconciliation(); this.claudeAbort?.abort(); this.server?.dispose(); if (this.releaseLock) void this.finishPersistence(); }
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+export function activate(context: vscode.ExtensionContext): AgentChatApi {
   let sessions: SessionsView;
   const chats = new Set<ChatPanel>();
   const byThread = new Map<string, ChatPanel>();
@@ -751,7 +1059,7 @@ export function activate(context: vscode.ExtensionContext): void {
       () => void sessions.refresh(),
       disposed => {
         chats.delete(disposed);
-        if (disposed.id && byThread.get(disposed.id) === disposed) byThread.delete(disposed.id);
+        for (const [id, chat] of byThread) if (chat === disposed) byThread.delete(id);
         if (disposed.id) sessions.markActive();
       }, title, permissionMode);
     chats.add(chat);
@@ -789,4 +1097,5 @@ export function activate(context: vscode.ExtensionContext): void {
         ['ask', 'approve', 'full'].includes(state?.permissionMode) ? state?.permissionMode : undefined);
     }
   }));
+  return { version: 1, registerAgent: adapter => registerAgent(adapter, () => { for (const chat of chats) chat.refreshAgents(); }) };
 }
