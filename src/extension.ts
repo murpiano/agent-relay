@@ -372,6 +372,7 @@ class ChatPanel {
   ) {
     this.permissionMode = permissionMode;
     if (title) panel.title = this.title(title);
+    else if (!threadId) this.defaultPanelTitle = panel.title;
     this.markdown.validateLink = url => /^https?:\/\//i.test(url) || /^mailto:/i.test(url) || url.startsWith('#');
     this.markdown.renderer.rules.image = () => '';
     panel.webview.html = webviewHtml(panel.webview, context, 'view.js');
@@ -382,11 +383,18 @@ class ChatPanel {
     void this.initialize();
   }
 
+  private defaultPanelTitle?: string;
   get id(): string | undefined { return this.threadId; }
   reveal(): void { this.panel.reveal(); }
   addFiles(): Promise<void> { return this.openFilePicker(); }
   renameTitle(value: string): void { this.panel.title = this.title(value); }
-  updateLanguage(): void { this.post({ type: 'localization', localization: localization() }); }
+  updateLanguage(): void {
+    if (this.defaultPanelTitle && this.panel.title === this.defaultPanelTitle) {
+      this.defaultPanelTitle = t('ui.new_chat');
+      this.panel.title = this.defaultPanelTitle;
+    }
+    this.post({ type: 'localization', localization: localization() });
+  }
   setReasoningMode(value: ReasoningMode): void { this.post({ type: 'reasoningMode', value }); }
   setShowAnswerDots(value: boolean): void { this.post({ type: 'showAnswerDots', value }); }
   private title(value: string): string { return value.trim().replace(/\s+/g, ' ').slice(0, 60) || t('ui.new_chat'); }
