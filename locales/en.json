@@ -245,12 +245,15 @@
   "ui.native_install": "Install the official extension {extension} in this VS Code window.",
   "ui.native_command_missing": "The installed extension does not provide {command}. Update the official extension.",
   "ui.native_opening": "A native conversation is already opening.",
-  "ui.native_context_ready": "Conversation history was added to the native input. Review it, enter your next request, then send.",
+  "ui.native_context_ready": "Check that conversation.md appears in the agent input before sending your next request.",
   "ui.native_choose_source": "Choose the conversation to continue with another agent",
   "ui.native_wait_turn": "Wait for the current response to finish before transferring this conversation.",
   "ui.native_continue_codex": "Continue in Codex",
   "ui.native_continue_claude": "Continue in Claude",
   "ui.native_history_notice": "Saved conversation. Continue in an official agent window with its original input and features.",
   "ui.native_context_draft": "Open the native agent and attach this history without sending a message",
-  "ui.native_saved_draft": "Unsent draft:"
+  "ui.native_saved_draft": "Unsent draft:",
+  "ui.native_attach_history": "Attach history",
+  "ui.native_wait_input": "When the new agent input is visible, click Attach history. Keep that new chat selected until the file appears.",
+  "ui.native_transfer_replaced": "A newer transfer was started. Use its Attach history notification."
 }

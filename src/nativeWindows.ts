@@ -22,6 +22,7 @@ export function handoffDocument(source: NativeTranscript): string {
 
 export class NativeWindows {
   private opening = false;
+  private transfer = 0;
   constructor(private readonly context: vscode.ExtensionContext, private readonly read: (id: string) => Promise<NativeTranscript>) {}
 
   private async available(provider: NativeProvider, commands: string[]): Promise<void> {
@@ -33,8 +34,11 @@ export class NativeWindows {
   }
 
   async open(provider: NativeProvider, session?: string): Promise<void> {
+    if (this.opening) throw new Error(t('ui.native_opening'));
+    ++this.transfer;
     const command = provider === 'claude' ? 'claude-vscode.editor.open' : session ? 'vscode.openWith' : 'chatgpt.newCodexPanel';
-    await this.available(provider, [command]);
+    // VS Code API commands are executable but need not appear in getCommands.
+    await this.available(provider, command === 'vscode.openWith' ? [] : [command]);
     if (provider === 'claude') {
       await vscode.commands.executeCommand(command, session, undefined, vscode.ViewColumn.Active, undefined, true);
     } else if (session) {
@@ -47,6 +51,8 @@ export class NativeWindows {
   async handoff(id: string, provider: NativeProvider): Promise<void> {
     if (this.opening) throw new Error(t('ui.native_opening'));
     this.opening = true;
+    const transfer = ++this.transfer;
+    let file: string;
     try {
       const commands = provider === 'codex' ? ['chatgpt.newChat', 'chatgpt.addFileToThread'] : ['claude-vscode.editor.open', 'claude-vscode.addToChat'];
       await this.available(provider, commands);
@@ -54,18 +60,26 @@ export class NativeWindows {
       const text = handoffDocument(transcript);
       const directory = path.join(this.context.globalStorageUri.fsPath, 'native-handoffs', randomUUID());
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      const file = path.join(directory, 'conversation.md');
+      file = path.join(directory, 'conversation.md');
       await writeFile(file, text, { mode: 0o600 });
       // Codex's add-file command explicitly focuses its sidebar. Create the
       // destination there so attachment delivery never targets an old panel.
       if (provider === 'codex') {
         await vscode.commands.executeCommand('chatgpt.newChat');
-        await vscode.commands.executeCommand('chatgpt.addFileToThread', vscode.Uri.file(file));
       } else {
         await vscode.commands.executeCommand('claude-vscode.editor.open', undefined, undefined, vscode.ViewColumn.Active, undefined, true);
-        await vscode.commands.executeCommand('claude-vscode.addToChat', vscode.Uri.file(file));
       }
-      await vscode.window.showInformationMessage(t('ui.native_context_ready'));
+    } finally { this.opening = false; }
+    // Native commands return before their composer mounts. In particular,
+    // Codex drains queued attachments before queued new-chat messages, which
+    // can discard the attachment. Attach only after the user sees the input.
+    const attach = t('ui.native_attach_history');
+    if (await vscode.window.showInformationMessage(t('ui.native_wait_input'), attach) !== attach) return;
+    if (transfer !== this.transfer) throw new Error(t('ui.native_transfer_replaced'));
+    this.opening = true;
+    try {
+      await vscode.commands.executeCommand(provider === 'codex' ? 'chatgpt.addFileToThread' : 'claude-vscode.addToChat', vscode.Uri.file(file));
+      void vscode.window.showInformationMessage(t('ui.native_context_ready'));
     } finally { this.opening = false; }
   }
 }
