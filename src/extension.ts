@@ -402,6 +402,8 @@ class ChatPanel {
   private actionsLoading = false;
   private actionErrors: string[] = [];
   private selectedActions: NativeAction[] = [];
+  private composerStates = new Map<string, { model?: string; effort?: string; permissionMode: PermissionMode; claudeMode: string; planning: boolean; pendingGoal?: string; activeGoal?: string; selectedActions: NativeAction[]; models: Json[]; actions: NativeAction[] }>();
+  private claudeMode = 'default';
   private planning = false;
   private pendingGoal?: string;
   private activeGoal?: string;
@@ -452,7 +454,6 @@ class ChatPanel {
     panel.webview.onDidReceiveMessage(message => void this.fromView(message));
     panel.onDidDispose(() => { this.dispose(); this.onDisposed(this); });
     panel.onDidChangeViewState(() => { if (panel.visible && this.busy) void this.reconcileTurn(); });
-    this.postState();
     void this.initialize();
   }
 
@@ -484,8 +485,9 @@ class ChatPanel {
     });
   }
   private postState(): void {
+    if (!this.initializing) this.rememberComposer();
     if (this.stateTimer) { clearTimeout(this.stateTimer); this.stateTimer = undefined; }
-    this.post({ type: 'state', localization: localization(), messages: this.serializeMessages(), provider: this.provider, providers: agentDescriptors(), actions: this.actions, actionsLoading: this.actionsLoading, actionErrors: this.actionErrors, selectedActions: this.selectedActions.map(({id,label}) => ({id,label})), planning: this.planning, goal: this.pendingGoal || this.activeGoal, busy: this.busy || this.initializing, turnStartedAt: this.turnStartedAt, cwd: path.basename(this.activeCwd), connected: this.provider !== 'codex' ? (this.provider === 'claude' || adapters.has(this.provider)) : !!this.server, threadId: this.id, models: this.models, model: this.model, effort: this.effort, tokenUsage: this.tokenUsage, limits: this.limits, permissionMode: this.permissionMode, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
+    this.post({ type: 'state', localization: localization(), messages: this.serializeMessages(), provider: this.provider, providers: agentDescriptors(), actions: this.actions, actionsLoading: this.actionsLoading, actionErrors: this.actionErrors, selectedActions: this.selectedActions.map(({id,label}) => ({id,label})), planning: this.planning, goal: this.pendingGoal || this.activeGoal, busy: this.busy || this.initializing, turnStartedAt: this.turnStartedAt, cwd: path.basename(this.activeCwd), connected: this.provider !== 'codex' ? (this.provider === 'claude' || adapters.has(this.provider)) : !!this.server, threadId: this.id, models: this.models, model: this.model, effort: this.effort, tokenUsage: this.tokenUsage, limits: this.limits, permissionMode: this.provider === 'claude' ? this.claudeMode : this.permissionMode, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
   }
   private scheduleState(): void {
     if (!this.stateTimer) this.stateTimer = setTimeout(() => { this.stateTimer = undefined; this.post({ type: 'messages', messages: this.serializeMessages() }); }, 32);
@@ -572,8 +574,9 @@ class ChatPanel {
         } finally { await release(); }
         this.onThreadStarted(this.conversation.id, this); this.onChanged();
       }
+      this.restoreComposers();
       for (const message of this.messages) for (const image of message.images || []) void this.loadImagePreview(image.path);
-      if (this.provider !== 'codex') { this.models = this.providerModels(); return; }
+      if (this.provider !== 'codex') { if (!this.models.length) this.models = this.providerModels(); return; }
       await this.connect();
       const [models, limits] = await Promise.allSettled([this.server!.request('model/list', {}), this.server!.request('account/rateLimits/read', {})]);
       if (models.status === 'fulfilled') {
@@ -632,7 +635,7 @@ class ChatPanel {
   private async fromView(message: Json): Promise<void> {
     try {
       if (message.type === 'ready') {
-        this.postState();
+        if (!this.initializing) this.postState();
         for (const [file, preview] of this.imagePreviews) this.post({ type: 'imagePreview', path: file, preview });
       }
       if (message.type === 'send') {
@@ -648,21 +651,22 @@ class ChatPanel {
       if (message.type === 'removeAgentAction' && !this.busy) { this.selectedActions = this.selectedActions.filter(action => action.id !== message.id); this.postState(); }
       if (message.type === 'clearGoal') await this.clearAgentGoal();
       if (message.type === 'selectProvider') await this.selectProvider(message.provider);
-      if (message.type === 'selectModel' && !this.busy) {
+      if (message.type === 'selectModel' && !this.busy && !this.initializing) {
         const selected = this.models.find(item => item.model === message.model);
         if (selected) { this.model = selected.model; this.effort = selected.efforts.includes(message.effort) ? message.effort : selected.defaultEffort; this.postState(); }
       }
       if (message.type === 'filePickerOpen') await this.openFilePicker();
       if (message.type === 'pasteNativeClipboard') await this.pasteNativeClipboard(message.requestId, !!message.silent);
-      if (message.type === 'pasteDataFiles') await this.pasteDataFiles(Array.isArray(message.files) ? message.files : []);
+      if (message.type === 'pasteDataFiles') await this.pasteDataFiles(Array.isArray(message.files) ? message.files : [], agentDescriptors().some(agent => agent.id === message.provider) ? message.provider : this.provider);
       if (message.type === 'dropPaths' && Array.isArray(message.paths)) await this.attachFiles(message.paths);
       if (message.type === 'pasteUris') {
         const authority = vscode.workspace.workspaceFolders?.[0]?.uri.authority;
         const files = String(message.uris || '').split(/\r?\n/).filter(uri => /^(file|vscode-remote):/.test(uri)).map(value => vscode.Uri.parse(value)).filter(uri => uri.scheme === 'file' || (authority && uri.authority === authority)).map(uri => uri.fsPath);
         await this.attachFiles(files);
       }
-      if (message.type === 'setPermissionMode' && !this.busy && ['ask', 'approve', 'full'].includes(message.mode)) {
-        this.permissionMode = message.mode;
+      if (message.type === 'setPermissionMode' && !this.busy && !this.initializing) {
+        if (this.provider === 'claude' && ['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions'].includes(message.mode)) this.claudeMode = message.mode;
+        else if (this.provider !== 'claude' && ['ask', 'approve', 'full'].includes(message.mode)) this.permissionMode = message.mode;
         this.postState();
       }
       if (message.type === 'stop' && this.provider !== 'codex') { this.claudeAbort?.abort(); }
@@ -683,19 +687,21 @@ class ChatPanel {
   }
 
   private async openFilePicker(): Promise<void> {
+    const provider = this.provider;
     const directory = this.context.workspaceState.get<string>('filePickerDirectory') || this.cwd;
     const picked = isWindowsDesktop()
       ? await pickWindowsFiles(directory)
       : (await vscode.window.showOpenDialog({ defaultUri: vscode.Uri.file(directory), canSelectMany: true, canSelectFiles: true, canSelectFolders: false, openLabel: t("ui.add_files") }))?.map(uri => uri.fsPath) || [];
     if (!picked.length) return;
-    await this.attachFiles(picked);
+    await this.attachFiles(picked, undefined, provider);
     await this.context.workspaceState.update('filePickerDirectory', path.dirname(picked[0]));
   }
 
   private async pasteNativeClipboard(requestId: unknown, silent: boolean): Promise<void> {
+    const provider = this.provider;
     try {
       const files = isWindowsDesktop() ? await clipboardWindowsFiles() : [];
-      if (files.length) await this.attachFiles(files);
+      if (files.length) await this.attachFiles(files, undefined, provider);
       this.post({ type: 'pasteNativeResult', requestId, count: files.length });
     } catch (error) {
       this.post({ type: 'pasteNativeResult', requestId, count: 0 });
@@ -703,7 +709,7 @@ class ChatPanel {
     }
   }
 
-  private async pasteDataFiles(files: Json[]): Promise<void> {
+  private async pasteDataFiles(files: Json[], provider = this.provider): Promise<void> {
     const directory = path.join(this.context.globalStorageUri.fsPath, 'pasted-files');
     await mkdir(directory, { recursive: true });
     const names = new Map<string, string>();
@@ -720,18 +726,20 @@ class ChatPanel {
       names.set(destination, name);
       paths.push(destination);
     }
-    await this.attachFiles(paths, names);
+    await this.attachFiles(paths, names, provider);
   }
 
-  private async attachFiles(paths: unknown[], names = new Map<string, string>()): Promise<void> {
+  private async attachFiles(paths: unknown[], names = new Map<string, string>(), provider = this.provider): Promise<void> {
     const normalized = await attachmentPaths(paths.filter((file): file is string => typeof file === 'string'));
     const files = await Promise.all(normalized.map(async file => {
       const resolved = path.resolve(file);
       if (!(await stat(resolved)).isFile()) throw new Error(`Not a file: ${resolved}`);
       return { path: resolved, name: names.get(resolved) || path.basename(resolved), image: !!imageMime(resolved) };
     }));
+    await this.ensureConversation();
     for (const file of files) this.selectedFiles.set(file.path, { name: file.name, image: file.image });
-    this.post({ type: 'files', files });
+    await this.context.workspaceState.update?.('attachments:' + this.conversation!.id, Object.fromEntries(this.selectedFiles));
+    this.post({ type: 'files', files, provider });
     for (const file of files) if (file.image) void this.loadImagePreview(file.path);
   }
 
@@ -782,7 +790,29 @@ class ChatPanel {
   private async ensureConversation(): Promise<void> {
     if (this.conversation) return;
     this.conversation = newConversation(this.activeCwd, this.provider);
+    this.composersRestored = true;
     await this.persistConversation(); this.onThreadStarted(this.conversation.id, this);
+  }
+  private composerSnapshot = '';
+  private composersRestored = false;
+  private rememberComposer(): void {
+    this.composerStates.set(this.provider, { model: this.model, effort: this.effort, permissionMode: this.permissionMode, claudeMode: this.claudeMode, planning: this.planning, pendingGoal: this.pendingGoal, activeGoal: this.activeGoal, selectedActions: this.selectedActions, models: this.models, actions: this.actions });
+    if (!this.conversation) return;
+    const value = Object.fromEntries(this.composerStates);
+    const snapshot = JSON.stringify(value);
+    if (snapshot === this.composerSnapshot) return;
+    this.composerSnapshot = snapshot;
+    void this.context.workspaceState.update?.('composers:' + this.conversation.id, value);
+  }
+  private restoreComposers(): void {
+    if (this.composersRestored || !this.conversation) return;
+    this.composersRestored = true;
+    this.selectedFiles = new Map(Object.entries(this.context.workspaceState.get<Record<string, { name: string; image: boolean }>>('attachments:' + this.conversation.id, {})));
+    for (const [file, metadata] of this.selectedFiles) if (metadata.image) void this.loadImagePreview(file);
+    const value = this.context.workspaceState.get<Record<string, any>>('composers:' + this.conversation.id, {});
+    this.composerStates = new Map(Object.entries(value));
+    const composer = this.composerStates.get(this.provider);
+    if (composer) Object.assign(this, composer);
   }
   private async selectProvider(provider: unknown): Promise<void> {
     if (this.initializing || this.busy || !agentDescriptors().some(agent => agent.id === provider) || this.provider === provider) return;
@@ -793,16 +823,23 @@ class ChatPanel {
     try {
       const current = await this.store.load(this.conversation!.id);
       if (current) { this.conversation = current; this.messages = current.messages; }
-      this.actionAbort?.abort(); this.actionQuery?.close(); this.actions = []; this.actionErrors = []; this.actionsLoading = false; this.selectedActions = []; this.planning = false; this.pendingGoal = undefined; this.activeGoal = undefined;
-      this.provider = provider as Provider; this.model = undefined; this.effort = undefined;
-      this.tokenUsage = null; this.limits = null; this.models = [];
+      this.rememberComposer();
+      this.actionAbort?.abort(); this.actionQuery?.close(); this.actionAbort = undefined; this.actionQuery = undefined;
+      this.actionErrors = []; this.actionsLoading = false;
+      this.provider = provider as Provider;
+      const composer = this.composerStates.get(this.provider);
+      this.model = composer?.model; this.effort = composer?.effort;
+      this.permissionMode = composer?.permissionMode || 'ask'; this.claudeMode = composer?.claudeMode || 'default';
+      this.planning = composer?.planning || false; this.pendingGoal = composer?.pendingGoal; this.activeGoal = composer?.activeGoal;
+      this.selectedActions = composer?.selectedActions || []; this.actions = composer?.actions || [];
+      this.tokenUsage = null; this.limits = null; this.models = composer?.models || this.providerModels();
       this.server?.dispose(); this.server = undefined;
-      if (provider !== 'codex') this.models = this.providerModels();
       await this.persistConversation();
     } finally { await release(); }
     this.postState(); this.onChanged();
     if (provider === 'codex') await this.initialize();
     } finally { this.initializing = false; this.postState(); }
+    if (this.provider === 'claude' && !this.actions.length) await this.loadAgentActions();
   }
   private async loadAgentActions(refresh = false): Promise<void> {
     if (this.actionsLoading || this.busy || this.initializing) return;
@@ -841,8 +878,10 @@ class ChatPanel {
         const query = sdk.query({ prompt: input(), options: { cwd: this.activeCwd, pathToClaudeCodeExecutable: this.claudeExecutable(), settingSources: ['user', 'project', 'local'], abortController: abort } });
         this.actionQuery = query;
         try {
-          const commands = await Promise.race([query.supportedCommands(), new Promise<never>((_, reject) => { timer = setTimeout(() => { reject(new Error(t('ui.agent_actions_timeout'))); abort.abort(); }, 15000); })]);
+          const commands = await Promise.race([query.supportedCommands(), new Promise<never>((_, reject) => { timer = setTimeout(() => { reject(new Error(t('ui.agent_actions_timeout'))); abort.abort(); }, 45000); })]);
           add(claudeCommands(commands));
+          const models = await Promise.race([query.supportedModels(), new Promise<never>((_, reject) => { clearTimeout(timer); timer = setTimeout(() => { reject(new Error(t('ui.agent_actions_timeout'))); abort.abort(); }, 45000); })]);
+          if (current()) { this.models = this.claudeModels(models); this.postState(); }
         } finally { clearTimeout(timer); release(); query.close(); abort.signal.removeEventListener('abort', release); if (this.actionQuery === query) this.actionQuery = undefined; }
       } else {
         const adapter = adapters.get(provider);
@@ -883,6 +922,9 @@ class ChatPanel {
     this.postState();
   }
   refreshAgents(): void { this.postState(); }
+  private claudeModels(models: Json[]): Json[] {
+    return models.map(m => ({ model: m.value, resolvedModel: m.resolvedModel, displayName: m.displayName, efforts: m.supportsEffort ? (m.supportedEffortLevels || []) : [] }));
+  }
   private providerModels(): Json[] {
     return adapters.get(this.provider)?.models?.map(model => ({ model: model.id, displayName: model.label, efforts: [] })) || [{ model: '', displayName: t('ui.agent_default'), efforts: [] }];
   }
@@ -970,8 +1012,9 @@ class ChatPanel {
       resume: this.conversation?.bindings.claude?.id, model: this.model || undefined,
       systemPrompt: { type: 'preset', preset: 'claude_code' }, settingSources: ['user', 'project', 'local'],
       includePartialMessages: true, abortController: this.claudeAbort,
-      permissionMode: this.permissionMode === 'full' ? 'bypassPermissions' : this.permissionMode === 'approve' ? 'auto' : 'default',
-      allowDangerouslySkipPermissions: this.permissionMode === 'full',
+      permissionMode: this.claudeMode,
+      effort: this.effort || undefined,
+      allowDangerouslySkipPermissions: this.claudeMode === 'bypassPermissions',
       canUseTool: (tool: string, value: Json, options: Json) => this.claudePermission(tool, value, options)
     } });
     this.claudeRun = query;
@@ -986,8 +1029,8 @@ class ChatPanel {
         if (this.disposed) break;
         if (event.type === 'system' && event.subtype === 'init') {
           this.conversation!.bindings.claude = { id: event.session_id, synced: this.conversation!.bindings.claude?.synced || 0 };
-          this.model = event.model;
-          void query.supportedModels().then((models: Json[]) => { if (this.provider === 'claude') { this.models = models.map(m => ({ model: m.value, displayName: m.displayName, efforts: [] })); this.postState(); } }).catch(() => {});
+          if (!this.model) this.model = this.models.find(m => m.resolvedModel === event.model)?.model || event.model;
+          void query.supportedModels().then((models: Json[]) => { if (this.provider === 'claude') { this.models = this.claudeModels(models); this.postState(); } }).catch(() => {});
           await this.persistConversation();
         }
         if (event.type === 'system' && event.subtype === 'commands_changed') { this.actions = claudeCommands(event.commands || []); this.postState(); }
@@ -1065,7 +1108,6 @@ class ChatPanel {
       this.messages.push({ id: crypto.randomUUID(), kind: 'user', provider: this.provider, text: [text, ...(requestedGoal ? ['Goal: ' + requestedGoal] : []), ...this.selectedActions.map(action => '[' + action.label + ']'), ...files.filter(file => !file.image).map(file => file.path)].filter(Boolean).join('\n'), images: files.filter(file => file.image).map(file => ({ path: file.path, name: file.name })), timestamp: Date.now() / 1000 });
       await this.persistConversation(); this.postState(); this.onChanged(); accepted = true;
       if (this.disposed) throw new Error('Chat closed');
-      for (const file of files) this.selectedFiles.delete(file.path);
       if (this.provider === 'claude') { await this.sendClaude(claudePrompt(text, handoff), files); return; }
       if (this.provider !== 'codex') { await this.sendAdapter(handoff + text, files); return; }
       const input: Json[] = this.selectedActions.flatMap(action => action.input ? [action.input] : []);
