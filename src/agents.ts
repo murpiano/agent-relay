@@ -1,3 +1,4 @@
+import type { AgentAction } from './agentActions';
 import type { ChatMessage } from './conversations';
 
 /** Public API v1. Adapters run in the same VS Code extension host. */
@@ -21,6 +22,8 @@ export interface AgentAdapter {
   id: string;
   label: string;
   models?: { id: string; label: string }[];
+  /** Actions insert a prompt into the draft; they never execute on selection. */
+  listActions?(context: { cwd: string; signal: AbortSignal }): Promise<AgentAction[]>;
   run(request: AgentRequest): AsyncIterable<AgentEvent>;
 }
 export interface AgentChatApi {

@@ -207,5 +207,21 @@
   "ui.agent_default": "Agent default",
   "ui.chat_unavailable": "This chat is unavailable or archived.",
   "ui.agent_tool_approval": "Allow {tool}?",
-  "ui.agent_failed": "The agent stopped without a completed response. Check its login and configuration."
+  "ui.agent_failed": "The agent stopped without a completed response. Check its login and configuration.",
+  "ui.agent_plan": "Plan mode",
+  "ui.agent_plan_hint": "Plan the task before implementation. Applies to your next message.",
+  "ui.agent_goal": "Goal",
+  "ui.agent_goal_hint": "Set the goal to apply when you send your next message.",
+  "ui.agent_actions_timeout": "Agent features took too long to load. Try again.",
+  "ui.back_to_add": "Back to Add",
+  "ui.search_agent_actions": "Search agent features",
+  "ui.agent_controls": "Conversation",
+  "ui.agent_commands": "Commands",
+  "ui.agent_skills": "Skills",
+  "ui.agent_plugins": "Plugins",
+  "ui.no_agent_actions_found": "No matching features.",
+  "ui.no_agent_actions": "No features returned by this agent. Check its installation and configuration.",
+  "ui.refresh_agent_actions": "Refresh features",
+  "ui.remove_agent_action": "Remove: ",
+  "ui.clear_agent_goal": "Clear goal"
 }
