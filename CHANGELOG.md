@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3
+
+- Use the Codex Claude UI name throughout the interface, listing and documentation.
+- Update the English preview with the current sidebar title.
+
 ## 0.2.2
 
 - Fix the activity bar icon with a transparent monochrome vector.

@@ -1,10 +1,10 @@
 {
   "language.auto": "Как в VS Code",
-  "language.description": "Язык интерфейса Codex Conversation. Применяется сразу к открытым чатам.",
+  "language.description": "Язык интерфейса Codex Claude UI. Применяется сразу к открытым чатам.",
   "executable.description": "Путь к исполняемому файлу Codex CLI",
-  "command.open": "Codex Conversation: Открыть сеансы",
-  "command.new": "Codex Conversation: Новый чат",
-  "command.settings": "Codex Conversation: Настройки",
-  "command.files": "Codex Conversation: Добавить файлы",
-  "view.sessions": "Codex: Сеансы"
+  "command.open": "Codex Claude UI: Открыть сеансы",
+  "command.new": "Codex Claude UI: Новый чат",
+  "command.settings": "Codex Claude UI: Настройки",
+  "command.files": "Codex Claude UI: Добавить файлы",
+  "view.sessions": "Сеансы"
 }

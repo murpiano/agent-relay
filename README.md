@@ -1,6 +1,6 @@
-<p align="center"><img src="resources/logo/codex-claude-ui-logo.png" alt="Codex Conversation" width="128"></p>
+<p align="center"><img src="resources/logo/codex-claude-ui-logo.png" alt="Codex Claude UI" width="128"></p>
 
-# Codex Conversation
+# Codex Claude UI
 
 <p><img src="docs/screenshot-english.png" alt="English interface preview with a sample conversation" width="100%"></p>
 
@@ -43,8 +43,8 @@ This is an independent project, unaffiliated with OpenAI or Anthropic.
 ### For users
 
 1. Install and sign in to [Codex CLI](https://github.com/openai/codex) in the environment where your VS Code workspace runs. For Remote WSL, install it inside WSL.
-2. Install [Codex Conversation from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui). For WSL workspaces, install the extension in WSL.
-3. Open a trusted workspace. Run **Codex Conversation: New chat** from the Command Palette, or open **Codex: Sessions** in the activity bar.
+2. Install [Codex Claude UI from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui). For WSL workspaces, install the extension in WSL.
+3. Open a trusted workspace. Run **Codex Claude UI: New chat** from the Command Palette, or open **Codex Claude UI: Sessions** in the activity bar.
 4. Enter a request and send it. Use the attachment control or `Ctrl+Shift+F` in the chat to select files.
 
 The same VSIX installs without an internet connection; Codex conversations require network access and a supported account. Marketplace installations receive updates through VS Code. For offline installations, update by installing a newer VSIX. Remove the extension through VS Code's Extensions view; Codex's own saved sessions remain separate.
@@ -75,7 +75,7 @@ VS Code 1.94 or newer, a trusted local filesystem workspace, and an authenticate
 | `codexConversation.language` | `auto` | Follow VS Code, or select `en` (English) / `ru` (Russian). |
 | `codexConversation.executable` | `codex` | CLI executable available to the extension host; use an absolute path if needed. |
 
-Open the gear in **Codex: Sessions**, then select **Language → English / Русский / Follow VS Code**. The choice is saved and applies immediately to the sidebar and all open chats. Conversation content and model responses are not translated. Command Palette entries follow the VS Code display language.
+Open the gear in **Codex Claude UI: Sessions**, then select **Language → English / Русский / Follow VS Code**. The choice is saved and applies immediately to the sidebar and all open chats. Conversation content and model responses are not translated. Command Palette entries follow the VS Code display language.
 
 The same settings page controls compact/detailed progress and answer list markers. Each chat offers approval, model, and reasoning-effort controls. Full access allows Codex to run with fewer restrictions; choose the permission mode appropriate to your workspace.
 

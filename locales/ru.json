@@ -148,7 +148,7 @@
   "ui.new_folder_name": "Название новой папки",
   "ui.chat_name": "Название чата",
   "ui.codex_did_not_create_a_chat_copy": "Codex не создал копию чата.",
-  "ui.open_a_codex_conversation_chat_tab": "Откройте вкладку чата Codex Conversation.",
+  "ui.open_a_codex_conversation_chat_tab": "Откройте вкладку чата Codex Claude UI.",
   "ui.new_session": "Новый сеанс",
   "ui.toggle": "Переключить ",
   "ui.resets": "Сброс ",
