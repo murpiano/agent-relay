@@ -148,7 +148,7 @@ class SessionsView implements vscode.WebviewViewProvider {
   }
 
   private postState(): void {
-    void this.view?.webview.postMessage({ type: 'state', localization: localization(), account: this.account, limits: this.limits, threads: this.threads, sections: this.sections, sectionsLoaded: this.sectionsLoaded, nextCursor: this.nextCursor, loading: this.loading, error: this.error, cwdPath: workspaceCwd(), activeThreadId: this.activeThreadId, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
+    void this.view?.webview.postMessage({ type: 'state', localization: localization(), providers: agentDescriptors(), account: this.account, limits: this.limits, threads: this.threads, sections: this.sections, sectionsLoaded: this.sectionsLoaded, nextCursor: this.nextCursor, loading: this.loading, error: this.error, cwdPath: workspaceCwd(), activeThreadId: this.activeThreadId, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
   }
   updateLanguage(): void { this.postState(); }
   openSettings(): void { void this.view?.webview.postMessage({ type: 'openSettings' }); }
@@ -1097,5 +1097,5 @@ export function activate(context: vscode.ExtensionContext): AgentChatApi {
         ['ask', 'approve', 'full'].includes(state?.permissionMode) ? state?.permissionMode : undefined);
     }
   }));
-  return { version: 1, registerAgent: adapter => registerAgent(adapter, () => { for (const chat of chats) chat.refreshAgents(); }) };
+  return { version: 1, registerAgent: adapter => registerAgent(adapter, () => { sessions.updateLanguage(); for (const chat of chats) chat.refreshAgents(); }) };
 }
