@@ -1,0 +1,25 @@
+{
+  "$schema": "../../../node_modules/kysaro/src/settings/schemas/workflow.schema.json",
+  "branch": {
+    "enabled": true,
+    "pattern": "(?:feat|fix|docs|ci|refactor|chore|test|build|perf|style)/[a-z0-9]+(?:-[a-z0-9]+)*",
+    "ignore": [
+      "main",
+      "master",
+      "develop",
+      "dependabot/*",
+      "renovate/*"
+    ],
+    "maxLength": 100,
+    "example": "feat/add-export"
+  },
+  "merge": {
+    "enabled": true,
+    "method": "squash"
+  },
+  "templates": {
+    "commit": "{{header}}{{body}}",
+    "request": "{{header}}{{body}}",
+    "merge": "{{header}}{{body}}"
+  }
+}

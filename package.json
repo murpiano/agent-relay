@@ -1,0 +1,132 @@
+{
+  "name": "codex-claude-ui",
+  "displayName": "Codex Conversation",
+  "description": "Codex chats in editor tabs with a session sidebar and system file picker",
+  "version": "0.1.0",
+  "publisher": "murpiano",
+  "private": true,
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onView:codexConversation.view",
+    "onWebviewPanel:codexConversation.chat",
+    "onCommand:codexConversation.open",
+    "onCommand:codexConversation.newChat",
+    "onCommand:codexConversation.addFiles"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codexConversation",
+          "title": "Codex Conversation",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "codexConversation": [
+        {
+          "id": "codexConversation.view",
+          "name": "Codex: Sessions",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "codexConversation.open",
+        "title": "Codex Conversation: Открыть сессии"
+      },
+      {
+        "command": "codexConversation.newChat",
+        "title": "Codex Conversation: Новый чат"
+      },
+      {
+        "command": "codexConversation.openSettings",
+        "title": "Codex Conversation: Настройки",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "codexConversation.addFiles",
+        "title": "Codex: Добавить файлы через проводник"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "codexConversation.addFiles",
+        "key": "ctrl+shift+f",
+        "when": "activeWebviewPanelId == codexConversation.chat"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "codexConversation.openSettings",
+          "when": "view == codexConversation.view",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Codex Conversation",
+      "properties": {
+        "codexConversation.executable": {
+          "type": "string",
+          "default": "codex",
+          "description": "Path to the Codex CLI executable"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "check": "tsc --noEmit -p .",
+    "package": "vsce package",
+    "vscode:prepublish": "npm run build",
+    "check:js": "node --check media/view.js && node --check media/sessions.js"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.1.2",
+    "@types/node": "^22.15.0",
+    "@types/vscode": "^1.94.0",
+    "@vscode/vsce": "^4.1.1",
+    "kysaro": "^0.5.0",
+    "typescript": "^5.8.0"
+  },
+  "dependencies": {
+    "markdown-it": "^14.1.0"
+  },
+  "license": "MIT",
+  "author": "Bogdan Trotsenko",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/murpiano/codex-claude-ui.git"
+  },
+  "homepage": "https://github.com/murpiano/codex-claude-ui#readme",
+  "bugs": {
+    "url": "https://github.com/murpiano/codex-claude-ui/issues"
+  },
+  "keywords": [
+    "codex",
+    "chat",
+    "sessions",
+    "ai"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "This extension starts a local CLI that can read and modify workspace files."
+    },
+    "virtualWorkspaces": false
+  }
+}

@@ -1,0 +1,27 @@
+name: Publication checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check published files and attribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-files | grep -Ei '(^|/)(AGENTS[.]md|CLAUDE[.]md|[.]agents|[.]claude|[.]codex|memory|DESIGN[.]md|premium-audit[.]json|[.]env|credentials[.]json)(/|$)'; then
+            exit 1
+          fi
+          if git log --format=%B | grep -Ei 'co-authored-by:.*(claude|openai|anthropic)|generated (with|by) (claude|codex|chatgpt)|🤖'; then
+            exit 1
+          fi
+          if git grep -IlE '(BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{36})' -- ':!package-lock.json'; then
+            echo 'Potential secret detected; values withheld.'
+            exit 1
+          fi
