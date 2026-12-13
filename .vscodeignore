@@ -13,4 +13,6 @@ node_modules/@vscode/**
 dist/filePicker.js
 dist/nativeBridge.js
 .agents
-resources/**
+resources/murpiano-signature.gif
+tests/**
+premium-audit.json

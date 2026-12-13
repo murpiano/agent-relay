@@ -1,7 +1,7 @@
 {
   "name": "codex-claude-ui",
   "displayName": "Codex Conversation",
-  "description": "Codex chats in editor tabs with a session sidebar and system file picker",
+  "description": "Keep Codex chats in editor tabs. Search and organize sessions, attach files, and switch between English and Russian.",
   "version": "0.1.0",
   "publisher": "murpiano",
   "private": true,
@@ -26,7 +26,7 @@
         {
           "id": "codexConversation",
           "title": "Codex Conversation",
-          "icon": "media/icon.svg"
+          "icon": "resources/logo/codex-claude-ui-logo.png"
         }
       ]
     },
@@ -34,7 +34,7 @@
       "codexConversation": [
         {
           "id": "codexConversation.view",
-          "name": "Codex: Sessions",
+          "name": "%view.sessions%",
           "type": "webview"
         }
       ]
@@ -42,20 +42,20 @@
     "commands": [
       {
         "command": "codexConversation.open",
-        "title": "Codex Conversation: Открыть сессии"
+        "title": "%command.open%"
       },
       {
         "command": "codexConversation.newChat",
-        "title": "Codex Conversation: Новый чат"
+        "title": "%command.new%"
       },
       {
         "command": "codexConversation.openSettings",
-        "title": "Codex Conversation: Настройки",
+        "title": "%command.settings%",
         "icon": "$(gear)"
       },
       {
         "command": "codexConversation.addFiles",
-        "title": "Codex: Добавить файлы через проводник"
+        "title": "%command.files%"
       }
     ],
     "keybindings": [
@@ -80,7 +80,23 @@
         "codexConversation.executable": {
           "type": "string",
           "default": "codex",
-          "description": "Path to the Codex CLI executable"
+          "description": "%executable.description%"
+        },
+        "codexConversation.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "ru"
+          ],
+          "enumItemLabels": [
+            "%language.auto%",
+            "English",
+            "Русский"
+          ],
+          "default": "auto",
+          "scope": "application",
+          "description": "%language.description%"
         }
       }
     }
@@ -90,7 +106,8 @@
     "check": "tsc --noEmit -p .",
     "package": "vsce package",
     "vscode:prepublish": "npm run build",
-    "check:js": "node --check media/view.js && node --check media/sessions.js"
+    "check:js": "node --check media/view.js && node --check media/sessions.js && node --check media/i18n.js",
+    "test": "npm run build && node --test tests/*.test.cjs"
   },
   "devDependencies": {
     "@types/markdown-it": "^14.1.2",
@@ -128,5 +145,6 @@
       "description": "This extension starts a local CLI that can read and modify workspace files."
     },
     "virtualWorkspaces": false
-  }
+  },
+  "icon": "resources/logo/codex-claude-ui-logo.png"
 }

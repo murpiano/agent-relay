@@ -1,3 +1,4 @@
+import { localization, t } from './i18n';
 import * as vscode from 'vscode';
 import { ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -65,7 +66,7 @@ class AppServer {
       clientInfo: { name: 'codex_claude_ui', title: 'Codex Conversation', version: vscode.extensions.getExtension('murpiano.codex-claude-ui')?.packageJSON.version || '0.1.0' },
       capabilities: { experimentalApi: true, requestAttestation: false }
     });
-    if (!init) throw new Error('Codex app-server did not initialize.');
+    if (!init) throw new Error(t("ui.codex_app_server_did_not_initialize"));
     this.notify('initialized', {});
   }
 
@@ -76,7 +77,7 @@ class AppServer {
   }
 
   request(method: string, params: Json): Promise<any> {
-    if (!this.process?.stdin.writable) return Promise.reject(new Error('Codex app-server is unavailable.'));
+    if (!this.process?.stdin.writable) return Promise.reject(new Error(t("ui.codex_app_server_is_unavailable")));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
@@ -101,8 +102,10 @@ function webviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, 
   webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')] };
   const nonce = crypto.randomBytes(16).toString('base64');
   const css = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'view.css'));
+  const localeScript = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'i18n.js'));
+  const initialLocale = JSON.stringify(localization()).replace(/</g, '\\u003c');
   const js = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', script));
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';"><link rel="stylesheet" href="${css}"></head><body class="${script === 'sessions.js' ? 'sidebar' : 'chat'}"><main id="app"></main><script nonce="${nonce}" src="${js}"></script></body></html>`;
+  return `<!doctype html><html lang="${localization().language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';"><link rel="stylesheet" href="${css}"></head><body class="${script === 'sessions.js' ? 'sidebar' : 'chat'}"><main id="app"></main><script nonce="${nonce}">window.initialLocalization=${initialLocale};</script><script nonce="${nonce}" src="${localeScript}"></script><script nonce="${nonce}" src="${js}"></script></body></html>`;
 }
 
 class SessionsView implements vscode.WebviewViewProvider {
@@ -141,8 +144,9 @@ class SessionsView implements vscode.WebviewViewProvider {
   }
 
   private postState(): void {
-    void this.view?.webview.postMessage({ type: 'state', account: this.account, limits: this.limits, threads: this.threads, sections: this.sections, sectionsLoaded: this.sectionsLoaded, nextCursor: this.nextCursor, loading: this.loading, error: this.error, cwdPath: workspaceCwd(), activeThreadId: this.activeThreadId, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
+    void this.view?.webview.postMessage({ type: 'state', localization: localization(), account: this.account, limits: this.limits, threads: this.threads, sections: this.sections, sectionsLoaded: this.sectionsLoaded, nextCursor: this.nextCursor, loading: this.loading, error: this.error, cwdPath: workspaceCwd(), activeThreadId: this.activeThreadId, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
   }
+  updateLanguage(): void { this.postState(); }
   openSettings(): void { void this.view?.webview.postMessage({ type: 'openSettings' }); }
   markActive(threadId?: string): void { this.activeThreadId = threadId; this.postState(); }
   private report(error: unknown): void { this.error = error instanceof Error ? error.message : String(error); this.postState(); }
@@ -186,18 +190,18 @@ class SessionsView implements vscode.WebviewViewProvider {
 
   private thread(id: unknown): Json | undefined { return this.threads.find(item => item.id === id); }
   private async folderName(prompt: string, value = ''): Promise<string | undefined> {
-    const entered = await vscode.window.showInputBox({ prompt, value, validateInput: text => text.trim() ? undefined : 'Введите название папки.' });
+    const entered = await vscode.window.showInputBox({ prompt, value, validateInput: text => text.trim() ? undefined : t("ui.enter_a_folder_name") });
     return entered?.trim() || undefined;
   }
   private async exportThread(thread: Json): Promise<void> {
     const safeName = String(thread.name || thread.preview || 'conversation').replace(/[\\/:*?"<>|]/g, '-').trim().slice(0, 60) || 'conversation';
-    const destination = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(process.env.HOME || workspaceCwd(), safeName + '.codex-chat.json')), filters: { 'Codex chat': ['json'] }, saveLabel: 'Экспортировать чат' });
+    const destination = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(process.env.HOME || workspaceCwd(), safeName + '.codex-chat.json')), filters: { 'Codex chat': ['json'] }, saveLabel: t("ui.export_chat") });
     if (!destination) return;
     const read = await this.server!.request('thread/read', { threadId: thread.id });
     const rolloutPath = read.thread?.path;
-    if (typeof rolloutPath !== 'string') throw new Error('Файл истории этого чата недоступен для экспорта.');
+    if (typeof rolloutPath !== 'string') throw new Error(t("ui.this_chat_s_history_file_is_unavailable_for_export"));
     const rollout = await readFile(rolloutPath);
-    if (rollout.length > 100 * 1024 * 1024) throw new Error('История превышает предел экспорта 100 МБ.');
+    if (rollout.length > 100 * 1024 * 1024) throw new Error(t("ui.history_exceeds_the_100_mb_export_limit"));
     const imagePaths = new Set<string>();
     let cursor: string | null = null;
     do {
@@ -212,25 +216,25 @@ class SessionsView implements vscode.WebviewViewProvider {
       try {
         const bytes = await readFile(imagePath);
         assetBytes += bytes.length;
-        if (assetBytes > 100 * 1024 * 1024) throw new Error('Вложения превышают предел экспорта 100 МБ.');
+        if (assetBytes > 100 * 1024 * 1024) throw new Error(t("ui.attachments_exceed_the_100_mb_export_limit"));
         assets.push({ path: imagePath, name: path.basename(imagePath), data: bytes.toString('base64') });
       } catch (error) {
-        if (error instanceof Error && error.message.includes('предел экспорта')) throw error;
+        if (error instanceof Error && error.message.includes(t("ui.export_limit"))) throw error;
         missingAssets.push(imagePath);
       }
     }
-    const bundle = { format: 'codex-conversation-export', version: 1, title: thread.name || thread.preview || 'Conversation', sourceThreadId: thread.id, rollout: rollout.toString('base64'), assets, missingAssets };
+    const bundle = { format: 'codex-conversation-export', version: 1, title: thread.name || thread.preview || t("ui.conversation"), sourceThreadId: thread.id, rollout: rollout.toString('base64'), assets, missingAssets };
     await vscode.workspace.fs.writeFile(destination, Buffer.from(JSON.stringify(bundle), 'utf8'));
-    void vscode.window.showInformationMessage(missingAssets.length ? `Чат экспортирован. Недоступные изображения: ${missingAssets.length}.` : 'Чат экспортирован.');
+    void vscode.window.showInformationMessage(missingAssets.length ? t('chat.export_missing', { count: missingAssets.length }) : t("ui.chat_exported"));
   }
 
   private async importThread(): Promise<void> {
-    const picked = await vscode.window.showOpenDialog({ canSelectMany: false, canSelectFiles: true, canSelectFolders: false, filters: { 'Codex chat': ['json'] }, openLabel: 'Импортировать чат' });
+    const picked = await vscode.window.showOpenDialog({ canSelectMany: false, canSelectFiles: true, canSelectFolders: false, filters: { 'Codex chat': ['json'] }, openLabel: t("ui.import_chat") });
     if (!picked?.length) return;
     const info = await vscode.workspace.fs.stat(picked[0]);
-    if (info.size > 320 * 1024 * 1024) throw new Error('Файл импорта превышает 320 МБ.');
+    if (info.size > 320 * 1024 * 1024) throw new Error(t("ui.import_file_exceeds_320_mb"));
     const bundle = JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(picked[0])).toString('utf8'));
-    if (bundle?.format !== 'codex-conversation-export' || bundle.version !== 1 || typeof bundle.rollout !== 'string' || typeof bundle.sourceThreadId !== 'string' || !/^[0-9a-f-]{36}$/i.test(bundle.sourceThreadId) || !Array.isArray(bundle.assets)) throw new Error('Неверный формат экспорта чата.');
+    if (bundle?.format !== 'codex-conversation-export' || bundle.version !== 1 || typeof bundle.rollout !== 'string' || typeof bundle.sourceThreadId !== 'string' || !/^[0-9a-f-]{36}$/i.test(bundle.sourceThreadId) || !Array.isArray(bundle.assets)) throw new Error(t("ui.invalid_chat_export_format"));
     const folder = path.join(this.context.globalStorageUri.fsPath, 'imported-chats', crypto.randomUUID());
     await mkdir(folder, { recursive: true });
     const stagedId = crypto.randomUUID();
@@ -238,14 +242,14 @@ class SessionsView implements vscode.WebviewViewProvider {
     for (const asset of bundle.assets) {
       if (typeof asset.path !== 'string' || typeof asset.data !== 'string') continue;
       const bytes = Buffer.from(asset.data, 'base64');
-      if (bytes.length > 50 * 1024 * 1024) throw new Error('Изображение в экспорте превышает 50 МБ.');
+      if (bytes.length > 50 * 1024 * 1024) throw new Error(t("ui.an_exported_image_exceeds_50_mb"));
       const extension = path.extname(String(asset.name || '')).toLowerCase();
       const saved = path.join(folder, crypto.randomUUID() + (imageTypes[extension] ? extension : '.png'));
       await writeFile(saved, bytes);
       replacements.set(asset.path, saved);
     }
     const raw = Buffer.from(bundle.rollout, 'base64');
-    if (raw.length > 100 * 1024 * 1024) throw new Error('История в экспорте превышает 100 МБ.');
+    if (raw.length > 100 * 1024 * 1024) throw new Error(t("ui.exported_history_exceeds_100_mb"));
     const replacePaths = (value: any): any => typeof value === 'string' ? replacements.get(value) || value : Array.isArray(value) ? value.map(replacePaths) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replacePaths(item)])) : value;
     const lines = raw.toString('utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.stringify(replacePaths(JSON.parse(line))));
     const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
@@ -259,12 +263,12 @@ class SessionsView implements vscode.WebviewViewProvider {
       await this.server!.request('thread/read', { threadId: stagedId });
       const fork = await this.server!.request('thread/fork', { threadId: stagedId, cwd: workspaceCwd(), excludeTurns: true });
       importedId = fork.thread?.id;
-      if (typeof importedId !== 'string') throw new Error('Codex не создал импортированный чат.');
+      if (typeof importedId !== 'string') throw new Error(t("ui.codex_did_not_create_the_imported_chat"));
     } finally {
       await this.server!.request('thread/delete', { threadId: stagedId }).catch(() => undefined);
       await rm(rolloutPath, { force: true });
     }
-    const title = String(bundle.title || 'Импортированный чат').trim().slice(0, 80);
+    const title = String(bundle.title || t("ui.imported_chat")).trim().slice(0, 80);
     await this.server!.request('thread/name/set', { threadId: importedId, name: title });
     await this.refresh();
     this.openThread(importedId, title);
@@ -273,6 +277,13 @@ class SessionsView implements vscode.WebviewViewProvider {
   private async fromView(message: Json): Promise<void> {
     try {
       if (['createFolder', 'renameFolder', 'deleteFolder', 'moveThread', 'renameThread', 'duplicateThread', 'deleteThread', 'exportThread', 'importThread'].includes(message.type)) await this.connect();
+      if (message.type === 'setLanguage' && ['auto', 'en', 'ru'].includes(message.value)) {
+        try {
+          await vscode.workspace.getConfiguration('codexConversation').update('language', message.value, vscode.ConfigurationTarget.Global);
+          this.error = '';
+          this.postState();
+        } catch { this.report(new Error(t('ui.could_not_save_the_language_try_again'))); }
+      }
       if (message.type === 'ready') this.postState();
       if (message.type === 'setReasoningMode' && (message.value === 'detailed' || message.value === 'compact')) {
         await this.context.globalState.update(reasoningModeKey, message.value);
@@ -290,16 +301,16 @@ class SessionsView implements vscode.WebviewViewProvider {
       if (message.type === 'refresh') await this.refresh();
       if (message.type === 'loadMore' && this.nextCursor) await this.refresh(true);
       if (message.type === 'createFolder') {
-        const name = await this.folderName('Название новой папки');
+        const name = await this.folderName(t("ui.new_folder_name"));
         if (name) { await this.server!.request('threadSection/create', { name }); await this.refresh(); }
       }
       if (message.type === 'renameFolder') {
         const section = this.sections.find(item => item.id === message.sectionId);
-        if (section) { const name = await this.folderName('Переименовать папку', section.name); if (name && name !== section.name) { await this.server!.request('threadSection/update', { sectionId: section.id, name }); await this.refresh(); } }
+        if (section) { const name = await this.folderName(t("ui.rename_folder"), section.name); if (name && name !== section.name) { await this.server!.request('threadSection/update', { sectionId: section.id, name }); await this.refresh(); } }
       }
       if (message.type === 'deleteFolder') {
         const section = this.sections.find(item => item.id === message.sectionId);
-        if (section && await vscode.window.showWarningMessage(`Удалить папку «${section.name}»? Чаты останутся в истории.`, { modal: true }, 'Удалить папку') === 'Удалить папку') { await this.server!.request('threadSection/delete', { sectionId: section.id }); await this.refresh(); }
+        if (section && await vscode.window.showWarningMessage(t('chat.delete_folder_confirm', { name: section.name }), { modal: true }, t("ui.delete_folder")) === t("ui.delete_folder")) { await this.server!.request('threadSection/delete', { sectionId: section.id }); await this.refresh(); }
       }
       if (message.type === 'moveThread') {
         const thread = this.thread(message.threadId);
@@ -308,15 +319,15 @@ class SessionsView implements vscode.WebviewViewProvider {
       }
       if (message.type === 'renameThread') {
         const thread = this.thread(message.threadId);
-        if (thread) { const name = await this.folderName('Название чата', thread.name || thread.preview || ''); if (name) { await this.server!.request('thread/name/set', { threadId: thread.id, name }); this.renameOpenThread(thread.id, name); await this.refresh(); } }
+        if (thread) { const name = await this.folderName(t("ui.chat_name"), thread.name || thread.preview || ''); if (name) { await this.server!.request('thread/name/set', { threadId: thread.id, name }); this.renameOpenThread(thread.id, name); await this.refresh(); } }
       }
       if (message.type === 'duplicateThread') {
         const thread = this.thread(message.threadId);
-        if (thread) { const fork = await this.server!.request('thread/fork', { threadId: thread.id, cwd: thread.cwd || workspaceCwd(), excludeTurns: true }); const id = fork.thread?.id; if (typeof id !== 'string') throw new Error('Codex не создал копию чата.'); const name = `${thread.name || thread.preview || 'Чат'} (копия)`.slice(0, 80); await this.server!.request('thread/name/set', { threadId: id, name }); await this.refresh(); this.openThread(id, name); }
+        if (thread) { const fork = await this.server!.request('thread/fork', { threadId: thread.id, cwd: thread.cwd || workspaceCwd(), excludeTurns: true }); const id = fork.thread?.id; if (typeof id !== 'string') throw new Error(t("ui.codex_did_not_create_a_chat_copy")); const name = t('chat.copy_name', { name: thread.name || thread.preview || t('ui.chat') }).slice(0, 80); await this.server!.request('thread/name/set', { threadId: id, name }); await this.refresh(); this.openThread(id, name); }
       }
       if (message.type === 'deleteThread') {
         const thread = this.thread(message.threadId);
-        if (thread && await vscode.window.showWarningMessage(`Удалить чат «${thread.name || thread.preview || 'Чат'}» без возможности восстановления?`, { modal: true }, 'Удалить чат') === 'Удалить чат') { await this.server!.request('thread/delete', { threadId: thread.id }); this.closeOpenThread(thread.id); await this.refresh(); }
+        if (thread && await vscode.window.showWarningMessage(t('chat.delete_confirm', { name: thread.name || thread.preview || t('ui.chat') }), { modal: true }, t("ui.delete_chat")) === t("ui.delete_chat")) { await this.server!.request('thread/delete', { threadId: thread.id }); this.closeOpenThread(thread.id); await this.refresh(); }
       }
       if (message.type === 'exportThread') { const thread = this.thread(message.threadId); if (thread) await this.exportThread(thread); }
       if (message.type === 'importThread') await this.importThread();
@@ -361,6 +372,7 @@ class ChatPanel {
   ) {
     this.permissionMode = permissionMode;
     if (title) panel.title = this.title(title);
+    else if (!threadId) this.defaultPanelTitle = panel.title;
     this.markdown.validateLink = url => /^https?:\/\//i.test(url) || /^mailto:/i.test(url) || url.startsWith('#');
     this.markdown.renderer.rules.image = () => '';
     panel.webview.html = webviewHtml(panel.webview, context, 'view.js');
@@ -371,13 +383,21 @@ class ChatPanel {
     void this.initialize();
   }
 
+  private defaultPanelTitle?: string;
   get id(): string | undefined { return this.threadId; }
   reveal(): void { this.panel.reveal(); }
   addFiles(): Promise<void> { return this.openFilePicker(); }
   renameTitle(value: string): void { this.panel.title = this.title(value); }
+  updateLanguage(): void {
+    if (this.defaultPanelTitle && this.panel.title === this.defaultPanelTitle) {
+      this.defaultPanelTitle = t('ui.new_chat');
+      this.panel.title = this.defaultPanelTitle;
+    }
+    this.post({ type: 'localization', localization: localization() });
+  }
   setReasoningMode(value: ReasoningMode): void { this.post({ type: 'reasoningMode', value }); }
   setShowAnswerDots(value: boolean): void { this.post({ type: 'showAnswerDots', value }); }
-  private title(value: string): string { return value.trim().replace(/\s+/g, ' ').slice(0, 60) || 'New chat'; }
+  private title(value: string): string { return value.trim().replace(/\s+/g, ' ').slice(0, 60) || t('ui.new_chat'); }
   private post(data: Json): void { void this.panel.webview.postMessage(data); }
   private serializeMessages(): Json[] {
     return this.messages.map(message => {
@@ -392,7 +412,7 @@ class ChatPanel {
   }
   private postState(): void {
     if (this.stateTimer) { clearTimeout(this.stateTimer); this.stateTimer = undefined; }
-    this.post({ type: 'state', messages: this.serializeMessages(), busy: this.busy, turnStartedAt: this.turnStartedAt, cwd: path.basename(this.activeCwd), connected: !!this.server, threadId: this.threadId, models: this.models, model: this.model, effort: this.effort, tokenUsage: this.tokenUsage, limits: this.limits, permissionMode: this.permissionMode, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
+    this.post({ type: 'state', localization: localization(), messages: this.serializeMessages(), busy: this.busy, turnStartedAt: this.turnStartedAt, cwd: path.basename(this.activeCwd), connected: !!this.server, threadId: this.threadId, models: this.models, model: this.model, effort: this.effort, tokenUsage: this.tokenUsage, limits: this.limits, permissionMode: this.permissionMode, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
   }
   private scheduleState(): void {
     if (!this.stateTimer) this.stateTimer = setTimeout(() => { this.stateTimer = undefined; this.post({ type: 'messages', messages: this.serializeMessages() }); }, 32);
@@ -444,7 +464,7 @@ class ChatPanel {
     this.turnStartedAt = undefined;
     this.turnStartIndex = undefined;
     this.stopReconciliation();
-    if (turn.status === 'failed') this.report(new Error(turn.error?.message || 'Codex turn failed.'));
+    if (turn.status === 'failed') this.report(new Error(turn.error?.message || t("ui.codex_turn_failed")));
     this.postState();
     this.onChanged();
   }
@@ -562,7 +582,7 @@ class ChatPanel {
     const directory = this.context.workspaceState.get<string>('filePickerDirectory') || this.cwd;
     const picked = isWindowsDesktop()
       ? await pickWindowsFiles(directory)
-      : (await vscode.window.showOpenDialog({ defaultUri: vscode.Uri.file(directory), canSelectMany: true, canSelectFiles: true, canSelectFolders: false, openLabel: 'Add files' }))?.map(uri => uri.fsPath) || [];
+      : (await vscode.window.showOpenDialog({ defaultUri: vscode.Uri.file(directory), canSelectMany: true, canSelectFiles: true, canSelectFolders: false, openLabel: t("ui.add_files") }))?.map(uri => uri.fsPath) || [];
     if (!picked.length) return;
     await this.attachFiles(picked);
     await this.context.workspaceState.update('filePickerDirectory', path.dirname(picked[0]));
@@ -587,7 +607,7 @@ class ChatPanel {
     for (const file of files) {
       if (typeof file.base64 !== 'string' || typeof file.name !== 'string') continue;
       const bytes = Buffer.from(file.base64, 'base64');
-      if (bytes.length > 50 * 1024 * 1024) throw new Error('Pasted file is too large (50 MB limit).');
+      if (bytes.length > 50 * 1024 * 1024) throw new Error(t("ui.pasted_file_is_too_large_50_mb_limit"));
       const name = path.win32.basename(file.name);
       const mimeExtensions: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
       const extension = path.extname(name).toLowerCase().replace(/[^a-z0-9.]/g, '').slice(0, 12) || mimeExtensions[file.mime] || '';
@@ -716,6 +736,12 @@ export function activate(context: vscode.ExtensionContext): void {
   let sessions: SessionsView;
   const chats = new Set<ChatPanel>();
   const byThread = new Map<string, ChatPanel>();
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
+    if (event.affectsConfiguration('codexConversation.language')) {
+      sessions?.updateLanguage();
+      for (const chat of chats) chat.updateLanguage();
+    }
+  }));
   const reportOpenError = (error: unknown): void => {
     void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
   };
@@ -734,13 +760,13 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   const newChat = (): void => {
     sessions.markActive();
-    track(vscode.window.createWebviewPanel(viewType, 'New chat', vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true }));
+    track(vscode.window.createWebviewPanel(viewType, t('ui.new_chat'), vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true }));
   };
   const openThread = (id: string, title?: string): void => {
     sessions.markActive(id);
     const existing = byThread.get(id);
     if (existing) { existing.reveal(); return; }
-    track(vscode.window.createWebviewPanel(viewType, title || 'Codex chat', vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true }), id, title);
+    track(vscode.window.createWebviewPanel(viewType, title || t('ui.codex_chat'), vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true }), id, title);
   };
   sessions = new SessionsView(context, openThread, newChat,
     (id, title) => byThread.get(id)?.renameTitle(title),
@@ -753,7 +779,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(vscode.commands.registerCommand('codexConversation.openSettings', () => sessions.openSettings()));
   context.subscriptions.push(vscode.commands.registerCommand('codexConversation.addFiles', async () => {
     const chat = [...chats].find(item => item.panel.active);
-    if (!chat) { reportOpenError(new Error('Откройте вкладку чата Codex Conversation.')); return; }
+    if (!chat) { reportOpenError(new Error(t("ui.open_a_codex_conversation_chat_tab"))); return; }
     try { await chat.addFiles(); } catch (error) { reportOpenError(error); }
   }));
   context.subscriptions.push(vscode.window.registerWebviewPanelSerializer(viewType, {

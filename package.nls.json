@@ -1,0 +1,10 @@
+{
+  "language.auto": "Follow VS Code",
+  "language.description": "Interface language for Codex Conversation. Changes apply immediately to open chats.",
+  "executable.description": "Path to the Codex CLI executable",
+  "command.open": "Codex Conversation: Open sessions",
+  "command.new": "Codex Conversation: New chat",
+  "command.settings": "Codex Conversation: Settings",
+  "command.files": "Codex Conversation: Add files",
+  "view.sessions": "Codex: Sessions"
+}
