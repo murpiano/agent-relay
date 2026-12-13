@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Switch the interface between English, Russian, and the VS Code language.
+- Apply language changes to open chats without losing drafts or answers.
+- Add the project logo to the activity bar, extension listing, and README.
+- Update Marketplace installation and configuration guidance.
+
 ## 0.1.0
 
 - Initial public release with editor chat tabs, session management, attachments, and approval controls.

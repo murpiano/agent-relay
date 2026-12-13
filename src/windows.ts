@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -54,7 +55,7 @@ $owner.ShowInTaskbar = $false
 $owner.TopMost = $true
 $owner.Opacity = 0
 $dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.Title = 'Add files to Codex chat'
+$dialog.Title = '${t('ui.add_files').replace(/'/g, "''")}'
 $dialog.Filter = 'All files (*.*)|*.*'
 $dialog.Multiselect = $true
 $dialog.CheckFileExists = $true
