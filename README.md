@@ -32,13 +32,13 @@ This is an independent project, unaffiliated with OpenAI or Anthropic.
 ### For users
 
 1. Install and sign in to [Codex CLI](https://github.com/openai/codex) in the environment where your VS Code workspace runs. For Remote WSL, install it inside WSL.
-2. Download the `.vsix` file from the release. In VS Code, run **Extensions: Install from VSIX...** and select it. For WSL workspaces, install the extension in WSL.
+2. Install [Codex Conversation from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui). For WSL workspaces, install the extension in WSL.
 3. Open a trusted workspace. Run **Codex Conversation: Новый чат** from the Command Palette, or open **Codex: Sessions** in the activity bar.
 4. Enter a request and send it. Use the attachment control or `Ctrl+Shift+F` in the chat to select files.
 
 The same VSIX installs without an internet connection; Codex conversations require network access and a supported account. Update by installing a newer VSIX. Remove the extension through VS Code's Extensions view; Codex's own saved sessions remain separate.
 
-Marketplace publication is pending. GitHub Releases is the available installation source.
+For offline installation, download the `.vsix` from GitHub Releases and run **Extensions: Install from VSIX...** in VS Code.
 
 ### For developers
 
