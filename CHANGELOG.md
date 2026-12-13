@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Fit the extension icon within Marketplace size limits.
+
 ## 0.2.0
 
 - Switch the interface between English, Russian, and the VS Code language.
