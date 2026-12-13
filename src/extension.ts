@@ -1,3 +1,4 @@
+import { NativeAction, codexSkills, installedPlugins, claudeCommands, claudePrompt } from './agentActions';
 import { adapters, agentDescriptors, registerAgent, AgentChatApi } from './agents';
 import { ConversationStore, Conversation, ChatMessage, Provider, importedId, newConversation, transferContext, exportConversation, importConversation } from './conversations';
 import { claudeSdk, claudeSessions, claudeMessages, readClaudeSession } from './claude';
@@ -79,13 +80,14 @@ class AppServer {
     this.onEvent({ method: 'transport/error', params: { message: error.message } });
   }
 
-  request(method: string, params: Json): Promise<any> {
+  request(method: string, params: Json, timeoutMs = 0): Promise<any> {
     if (!this.process?.stdin.writable) return Promise.reject(new Error(t("ui.codex_app_server_is_unavailable")));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      const timer = timeoutMs ? setTimeout(() => { this.pending.delete(id); reject(new Error(method + ' timed out')); }, timeoutMs) : undefined;
+      this.pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); } });
       this.process!.stdin.write(JSON.stringify({ id, method, params }) + '\n', error => {
-        if (error) { this.pending.delete(id); reject(error); }
+        if (error) { clearTimeout(timer); this.pending.delete(id); reject(error); }
       });
     });
   }
@@ -394,6 +396,17 @@ class ChatPanel {
   private releaseLock?: () => Promise<void>;
   private claudeRun?: any;
   private claudeAbort?: AbortController;
+  private actionAbort?: AbortController;
+  private actionQuery?: any;
+  private actions: NativeAction[] = [];
+  private actionsLoading = false;
+  private actionErrors: string[] = [];
+  private selectedActions: NativeAction[] = [];
+  private planning = false;
+  private pendingGoal?: string;
+  private activeGoal?: string;
+  private turnSynchronizes = true;
+
   private claudePending = new Map<string, (answer: Json) => void>();
   private disposed = false;
   private server?: AppServer;
@@ -472,7 +485,7 @@ class ChatPanel {
   }
   private postState(): void {
     if (this.stateTimer) { clearTimeout(this.stateTimer); this.stateTimer = undefined; }
-    this.post({ type: 'state', localization: localization(), messages: this.serializeMessages(), provider: this.provider, providers: agentDescriptors(), busy: this.busy || this.initializing, turnStartedAt: this.turnStartedAt, cwd: path.basename(this.activeCwd), connected: this.provider !== 'codex' ? (this.provider === 'claude' || adapters.has(this.provider)) : !!this.server, threadId: this.id, models: this.models, model: this.model, effort: this.effort, tokenUsage: this.tokenUsage, limits: this.limits, permissionMode: this.permissionMode, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
+    this.post({ type: 'state', localization: localization(), messages: this.serializeMessages(), provider: this.provider, providers: agentDescriptors(), actions: this.actions, actionsLoading: this.actionsLoading, actionErrors: this.actionErrors, selectedActions: this.selectedActions.map(({id,label}) => ({id,label})), planning: this.planning, goal: this.pendingGoal || this.activeGoal, busy: this.busy || this.initializing, turnStartedAt: this.turnStartedAt, cwd: path.basename(this.activeCwd), connected: this.provider !== 'codex' ? (this.provider === 'claude' || adapters.has(this.provider)) : !!this.server, threadId: this.id, models: this.models, model: this.model, effort: this.effort, tokenUsage: this.tokenUsage, limits: this.limits, permissionMode: this.permissionMode, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
   }
   private scheduleState(): void {
     if (!this.stateTimer) this.stateTimer = setTimeout(() => { this.stateTimer = undefined; this.post({ type: 'messages', messages: this.serializeMessages() }); }, 32);
@@ -525,7 +538,7 @@ class ChatPanel {
     this.turnStartIndex = undefined;
     this.stopReconciliation();
     if (turn.status === 'failed') this.report(new Error(turn.error?.message || t("ui.codex_turn_failed")));
-    await this.finishPersistence(turn.status === 'completed');
+    await this.finishPersistence(turn.status === 'completed' && this.turnSynchronizes);
     this.busy = false; this.finishing = false;
     this.postState();
     this.onChanged();
@@ -636,6 +649,10 @@ class ChatPanel {
         await this.send(String(message.text || '').trim(), files);
       }
       if (message.type === 'new') await vscode.commands.executeCommand('codexConversation.newChat');
+      if (message.type === 'loadAgentActions') await this.loadAgentActions(message.refresh === true);
+      if (message.type === 'chooseAgentAction') await this.chooseAgentAction(message.id);
+      if (message.type === 'removeAgentAction' && !this.busy) { this.selectedActions = this.selectedActions.filter(action => action.id !== message.id); this.postState(); }
+      if (message.type === 'clearGoal') await this.clearAgentGoal();
       if (message.type === 'selectProvider') await this.selectProvider(message.provider);
       if (message.type === 'selectModel' && !this.busy) {
         const selected = this.models.find(item => item.model === message.model);
@@ -779,6 +796,7 @@ class ChatPanel {
     try {
       const current = await this.store.load(this.conversation!.id);
       if (current) { this.conversation = current; this.messages = current.messages; }
+      this.actionAbort?.abort(); this.actionQuery?.close(); this.actions = []; this.actionErrors = []; this.actionsLoading = false; this.selectedActions = []; this.planning = false; this.pendingGoal = undefined; this.activeGoal = undefined;
       this.provider = provider as Provider; this.model = undefined; this.effort = undefined;
       this.tokenUsage = null; this.limits = null; this.models = [];
       this.server?.dispose(); this.server = undefined;
@@ -788,6 +806,84 @@ class ChatPanel {
     this.postState(); this.onChanged();
     if (provider === 'codex') await this.initialize();
     } finally { this.initializing = false; this.postState(); }
+  }
+  private async loadAgentActions(refresh = false): Promise<void> {
+    if (this.actionsLoading || this.busy || this.initializing) return;
+    const provider = this.provider;
+    const abort = this.actionAbort = new AbortController();
+    this.actions = []; this.actionErrors = []; this.actionsLoading = true; this.postState();
+    const current = () => !abort.signal.aborted && !this.disposed && this.provider === provider;
+    let timer: NodeJS.Timeout | undefined;
+    const add = (actions: NativeAction[]) => {
+      if (!current()) return;
+      for (const action of actions) if (!this.actions.some(old => old.id === action.id)) this.actions.push(action);
+      this.postState();
+    };
+    try {
+      if (provider === 'codex') {
+        await this.connect();
+        const reads = [
+          this.server!.request('skills/list', { cwds: [this.activeCwd] }, 15000).then(result => add(codexSkills(result))),
+          installedPlugins(vscode.workspace.getConfiguration('codexConversation').get<string>('executable', 'codex') + ':' + this.activeCwd, () => this.server!.request('plugin/list', { cwds: [this.activeCwd] }, 45000), refresh).then(add),
+          this.server!.request('collaborationMode/list', {}, 15000).then(result => {
+            if (result.data?.some((mode: Json) => mode.mode === 'plan')) add([{ id: 'plan', label: t('ui.agent_plan'), group: 'controls', description: t('ui.agent_plan_hint') }]);
+          })
+        ];
+        // Selecting a goal stages an explicit user request for the next turn.
+        if (this.threadId) reads.push(this.server!.request('thread/goal/get', { threadId: this.threadId }, 15000).then(result => { if (current()) { this.activeGoal = result.goal?.objective; this.postState(); } }));
+        add([{ id: 'goal', label: t('ui.agent_goal'), group: 'controls', description: t('ui.agent_goal_hint') }]);
+        const results = await Promise.allSettled(reads);
+        if (current()) this.actionErrors = results.flatMap(result => result.status === 'rejected' ? [String(result.reason.message || result.reason)] : []);
+      } else if (provider === 'claude') {
+        const sdk = await claudeSdk();
+        if (!current()) return;
+        let release!: () => void;
+        const parked = new Promise<void>(resolve => { release = resolve; });
+        const input = async function* () { await parked; };
+        abort.signal.addEventListener('abort', release, { once: true });
+        const query = sdk.query({ prompt: input(), options: { cwd: this.activeCwd, pathToClaudeCodeExecutable: this.claudeExecutable(), settingSources: ['user', 'project', 'local'], abortController: abort } });
+        this.actionQuery = query;
+        try {
+          const commands = await Promise.race([query.supportedCommands(), new Promise<never>((_, reject) => { timer = setTimeout(() => { reject(new Error(t('ui.agent_actions_timeout'))); abort.abort(); }, 15000); })]);
+          add(claudeCommands(commands));
+        } finally { clearTimeout(timer); release(); query.close(); abort.signal.removeEventListener('abort', release); if (this.actionQuery === query) this.actionQuery = undefined; }
+      } else {
+        const adapter = adapters.get(provider);
+        if (adapter?.listActions) {
+          const actions = await Promise.race([adapter.listActions({ cwd: this.activeCwd, signal: abort.signal }), new Promise<never>((_, reject) => { timer = setTimeout(() => { reject(new Error(t('ui.agent_actions_timeout'))); abort.abort(); }, 15000); })]);
+          add(actions.filter(action => typeof action.id === 'string' && typeof action.label === 'string' && typeof action.prompt === 'string').map(action => ({ id: action.id, label: action.label, description: action.description, group: action.group, prompt: action.prompt })));
+        }
+      }
+    } catch (error) { if (this.actionAbort === abort && this.provider === provider && !this.disposed) this.actionErrors = [error instanceof Error ? error.message : String(error)]; }
+    finally { clearTimeout(timer); if (this.actionAbort === abort) { this.actionsLoading = false; this.postState(); } }
+  }
+  private async clearAgentGoal(): Promise<void> {
+    if (this.busy || this.initializing || this.provider !== 'codex') return;
+    if (this.pendingGoal) { this.pendingGoal = undefined; this.postState(); return; }
+    if (!this.activeGoal || !this.conversation || !this.threadId) return;
+    this.initializing = true; this.postState();
+    let release: (() => Promise<void>) | undefined;
+    try {
+      release = await this.store.lock(this.conversation.id);
+      await this.connect();
+      await this.server!.request('thread/goal/clear', { threadId: this.threadId, origin: 'user' }, 15000);
+      this.activeGoal = undefined;
+    } finally { await release?.(); this.initializing = false; this.postState(); }
+  }
+  private async chooseAgentAction(id: unknown): Promise<void> {
+    if (this.busy || this.initializing || typeof id !== 'string') return;
+    const action = this.actions.find(action => action.id === id);
+    if (!action) return;
+    if (id === 'plan' && this.provider === 'codex') this.planning = !this.planning;
+    else if (id === 'goal' && this.provider === 'codex') {
+      const objective = await vscode.window.showInputBox({ prompt: t('ui.agent_goal_hint'), value: this.pendingGoal || this.activeGoal || '', ignoreFocusOut: true });
+      if (this.provider === 'codex' && !this.busy && objective?.trim()) this.pendingGoal = objective.trim();
+    } else if (action.prompt) this.post({ type: 'agentPrompt', provider: this.provider, text: action.prompt });
+    else if (action.input) {
+      if (this.selectedActions.some(selected => selected.id === id)) this.selectedActions = this.selectedActions.filter(selected => selected.id !== id);
+      else this.selectedActions.push(action);
+    }
+    this.postState();
   }
   refreshAgents(): void { this.postState(); }
   private providerModels(): Json[] {
@@ -897,6 +993,10 @@ class ChatPanel {
           void query.supportedModels().then((models: Json[]) => { if (this.provider === 'claude') { this.models = models.map(m => ({ model: m.value, displayName: m.displayName, efforts: [] })); this.postState(); } }).catch(() => {});
           await this.persistConversation();
         }
+        if (event.type === 'system' && event.subtype === 'commands_changed') { this.actions = claudeCommands(event.commands || []); this.postState(); }
+        if (event.type === 'system' && event.subtype === 'local_command_output') {
+          resultReceived = true; update({ id: 'claude:command:' + event.uuid, kind: 'assistant', provider: 'claude', text: event.content, phase: 'final_answer' }); this.postState();
+        }
         if (event.parent_tool_use_id) continue;
         if (event.type === 'stream_event') {
           if (event.event.type === 'message_start') streamId = 'claude:' + event.event.message.id;
@@ -931,6 +1031,7 @@ class ChatPanel {
     if ((!text && !files.length) || this.busy || this.initializing) return;
     this.busy = true; this.postState();
     let accepted = false;
+    const requestedGoal = this.pendingGoal;
     try {
       await this.ensureConversation();
       this.releaseLock = await this.store.lock(this.conversation!.id);
@@ -938,6 +1039,7 @@ class ChatPanel {
       if (latest) { this.conversation = latest; this.messages = latest.messages; }
       if (this.conversation!.archived) throw new Error(t('ui.chat_unavailable'));
       if (this.provider !== 'codex' && this.provider !== 'claude' && !adapters.has(this.provider)) throw new Error('Agent adapter unavailable: ' + this.provider);
+      this.turnSynchronizes = !(this.provider === 'claude' && text.startsWith('/'));
       const handoff = transferContext(this.conversation!, this.provider);
       if (this.provider === 'codex') {
         await this.connect();
@@ -949,16 +1051,17 @@ class ChatPanel {
           this.conversation!.bindings.codex = { id: this.threadId!, synced: 0 };
         }
       }
+      if (this.provider === 'codex' && this.pendingGoal) { await this.server!.request('thread/goal/set', { threadId: this.threadId, objective: this.pendingGoal, origin: 'user' }); this.activeGoal = this.pendingGoal; this.pendingGoal = undefined; }
       if (!this.messages.some(message => message.kind === 'user')) this.panel.title = this.title(text || files.map(file => file.name).join(', '));
       this.turnStartIndex = this.messages.length;
       this.turnStartedAt = Date.now() / 1000; this.turnId = crypto.randomUUID();
-      this.messages.push({ id: crypto.randomUUID(), kind: 'user', provider: this.provider, text: [text, ...files.filter(file => !file.image).map(file => file.path)].filter(Boolean).join('\n'), images: files.filter(file => file.image).map(file => ({ path: file.path, name: file.name })), timestamp: Date.now() / 1000 });
+      this.messages.push({ id: crypto.randomUUID(), kind: 'user', provider: this.provider, text: [text, ...(requestedGoal ? ['Goal: ' + requestedGoal] : []), ...this.selectedActions.map(action => '[' + action.label + ']'), ...files.filter(file => !file.image).map(file => file.path)].filter(Boolean).join('\n'), images: files.filter(file => file.image).map(file => ({ path: file.path, name: file.name })), timestamp: Date.now() / 1000 });
       await this.persistConversation(); this.postState(); this.onChanged(); accepted = true;
       if (this.disposed) throw new Error('Chat closed');
       for (const file of files) this.selectedFiles.delete(file.path);
-      if (this.provider === 'claude') { await this.sendClaude(handoff + text, files); return; }
+      if (this.provider === 'claude') { await this.sendClaude(claudePrompt(text, handoff), files); return; }
       if (this.provider !== 'codex') { await this.sendAdapter(handoff + text, files); return; }
-      const input: Json[] = [];
+      const input: Json[] = this.selectedActions.flatMap(action => action.input ? [action.input] : []);
       if (handoff || text) input.push({ type: 'text', text: handoff + text, text_elements: [] });
       for (const file of files) input.push(file.image ? { type: 'localImage', path: file.path } : { type: 'mention', name: file.name, path: file.path });
       const workspace = { type: 'workspaceWrite', writableRoots: [this.activeCwd], networkAccess: false };
@@ -967,7 +1070,8 @@ class ChatPanel {
         : this.permissionMode === 'approve'
           ? { approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', sandboxPolicy: workspace }
           : { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: workspace };
-      const result = await this.server!.request('turn/start', { threadId: this.threadId, input, model: this.model, effort: this.effort, ...permissions });
+      const result = await this.server!.request('turn/start', { threadId: this.threadId, input, model: this.model, effort: this.effort, collaborationMode: { mode: this.planning ? 'plan' : 'default', settings: { model: this.model, reasoning_effort: this.effort || null, developer_instructions: null } }, ...permissions });
+      this.selectedActions = []; this.postState();
       this.turnId = result.turn?.id;
       if (this.busy) { this.startReconciliation(); void this.reconcileTurn(); }
     } catch (error) {
@@ -1037,7 +1141,7 @@ class ChatPanel {
     }
     if (event.method === 'turn/completed') this.completeTurn(p.turn || { id: this.turnId });
   }
-  dispose(): void { this.disposed = true; if (this.stateTimer) clearTimeout(this.stateTimer); this.stopReconciliation(); this.claudeAbort?.abort(); this.server?.dispose(); if (this.releaseLock) void this.finishPersistence(); }
+  dispose(): void { this.disposed = true; this.actionAbort?.abort(); this.actionQuery?.close(); if (this.stateTimer) clearTimeout(this.stateTimer); this.stopReconciliation(); this.claudeAbort?.abort(); this.server?.dispose(); if (this.releaseLock) void this.finishPersistence(); }
 }
 
 export function activate(context: vscode.ExtensionContext): AgentChatApi {

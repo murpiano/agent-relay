@@ -126,3 +126,73 @@ it('a blocked second window cannot overwrite the running conversation',async()=>
   assert.ok(restored.messages.some(m=>m.text==='First window request'));assert.ok(restored.messages.some(m=>m.text==='Saved answer'));assert.ok(!restored.messages.some(m=>m.text==='Second window request'));
  }finally{release?.();registration.dispose();await f.cleanup();}
 });
+it('discovers and invokes native features without executing on menu selection',async()=>{
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);
+  const original=chat.server.request.bind(chat.server);
+  chat.server.request=async(method,params)=>{
+   if(method==='skills/list')return {data:[{skills:[{name:'review',path:'/skills/review.md',description:'Review changes',enabled:true}]}]};
+   if(method==='plugin/list')return {marketplaces:[{plugins:[{id:'tools@local',name:'tools',installed:true,enabled:true}]}]};
+   if(method==='collaborationMode/list')return {data:[{mode:'plan'}]};
+   return original(method,params);
+  };
+  await chat.loadAgentActions();assert.equal(chat.actions.length,4);
+  await chat.chooseAgentAction('skill:/skills/review.md');await chat.chooseAgentAction('plan');
+  assert.equal(f.requests.filter(r=>r.method==='turn/start').length,0);
+  await chat.chooseAgentAction('not-a-real-action');assert.equal(chat.selectedActions.length,1);
+  await chat.send('Review this');await wait(()=>!chat.busy);
+  const turn=f.requests.find(r=>r.method==='turn/start').value;
+  assert.equal(turn.input[0].type,'skill');assert.equal(turn.input[0].path,'/skills/review.md');assert.equal(turn.collaborationMode.mode,'plan');
+  assert.equal(chat.selectedActions.length,0);
+  await chat.chooseAgentAction('plan');await chat.send('Implement');await wait(()=>!chat.busy);
+  assert.equal(f.requests.filter(r=>r.method==='turn/start').at(-1).value.collaborationMode.mode,'default');
+ }finally{await f.cleanup();}
+});
+it('discards late feature discovery after switching agents and retains partial results',async()=>{
+ const f=await fixture();let resolve;try{
+  const chat=f.create();await wait(()=>!chat.initializing);
+  chat.server.request=async(method)=>{
+   if(method==='skills/list')return {data:[{skills:[{name:'safe',path:'/safe.md',enabled:true}]}]};
+   if(method==='plugin/list')return new Promise(r=>resolve=r);
+   throw new Error('Unsupported method');
+  };
+  const loading=chat.loadAgentActions();await wait(()=>!!resolve);
+  assert.ok(chat.actions.some(a=>a.label==='safe'));
+  await chat.selectProvider('claude');resolve({marketplaces:[{plugins:[{id:'late',name:'late',installed:true,enabled:true}]}]});await loading;
+  assert.equal(chat.actions.length,0);assert.equal(chat.actionErrors.length,0);
+ }finally{resolve?.({});await f.cleanup();}
+});
+it('third-party actions insert a draft prompt without running the adapter',async()=>{
+ const {registerAgent}=localRequire('./agents');let called=false;
+ const registration=registerAgent({id:'actions.agent',label:'Actions',listActions:async()=>[{id:'review',label:'Review',group:'commands',prompt:'/review '}],async *run(){called=true;yield {type:'done'};}});
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);await chat.selectProvider('actions.agent');await chat.loadAgentActions();await chat.chooseAgentAction('review');
+  assert.equal(called,false);assert.ok(f.posted.some(m=>m.type==='agentPrompt'&&m.text==='/review '));
+ }finally{registration.dispose();await f.cleanup();}
+});
+it('sets and clears native goals only as explicit user actions',async()=>{
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);
+  chat.pendingGoal='Finish the feature';
+  await chat.send('Start');await wait(()=>!chat.busy);
+  const goal=f.requests.find(r=>r.method==='thread/goal/set');
+  assert.equal(goal.value.objective,'Finish the feature');assert.equal(goal.value.origin,'user');
+  assert.equal(chat.activeGoal,'Finish the feature');assert.equal(chat.pendingGoal,undefined);
+  assert.ok(chat.messages.some(m=>m.kind==='user'&&m.text.includes('Goal: Finish the feature')));
+  await chat.clearAgentGoal();
+  assert.equal(f.requests.find(r=>r.method==='thread/goal/clear').value.origin,'user');
+  assert.equal(chat.activeGoal,undefined);assert.equal(chat.initializing,false);
+ }finally{await f.cleanup();}
+});
+it('keeps handoff context unsynchronized after a Claude slash command',async()=>{
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);
+  await chat.send('Important context');await wait(()=>!chat.busy);
+  await chat.selectProvider('claude');await chat.send('/context');
+  const command=f.requests.find(r=>r.provider==='claude').input.message.content[0].text;
+  assert.equal(command,'/context');
+  assert.equal(chat.conversation.bindings.claude.synced,0);
+  await chat.send('Continue');
+  assert.match(f.requests.filter(r=>r.provider==='claude').at(-1).input.message.content[0].text,/Important context/);
+ }finally{await f.cleanup();}
+});

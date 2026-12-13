@@ -70,3 +70,29 @@ A stateless adapter should never emit `session`: it receives the available share
 Registration connects an agent to shared chats. It does not automatically discover that agent's old native sessions, import private memory, share credentials, or merge usage quotas. Codex and Claude have built-in session discovery. Additional agents need their own import workflow if they want to bring older conversations into Agent Chat.
 
 All registered agents must support cancellation and report errors accurately. Test interrupted turns, failed authentication, approval denial, resumption, and switching to another agent before publishing an adapter.
+
+## Agent actions
+
+Optionally implement `listActions({ cwd, signal })` to populate **+ → agent +**.
+Typing `/` in an empty composer opens the same searchable menu. Return entries
+with `id`, `label`, optional `description`, `group` (`commands`, `skills`,
+`plugins`, or `controls`), and `prompt`. Selecting an entry inserts its prompt
+into the draft; it does not call `run`. The user can edit it before sending.
+Discovery has a 15-second timeout; honor cancellation and avoid side effects.
+
+```js
+async listActions({ signal }) {
+  if (signal.aborted) return [];
+  return [{
+    id: 'review', label: '/review', description: 'Review the current changes',
+    group: 'commands', prompt: '/review '
+  }];
+}
+```
+
+Built-in Codex actions include enabled skills, installed plugins, planning mode,
+and a goal applied with the next message. Skills and plugins apply to that
+message; planning stays enabled until switched off. Claude commands come from
+its CLI and are inserted as slash commands. Available entries depend on local
+configuration and agent version. Private controls from another extension's
+interface, such as a drawing canvas, cannot be embedded through this API.

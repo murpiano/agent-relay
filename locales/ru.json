@@ -207,5 +207,21 @@
   "ui.agent_default": "По умолчанию",
   "ui.chat_unavailable": "Чат недоступен или архивирован.",
   "ui.agent_tool_approval": "Разрешить {tool}?",
-  "ui.agent_failed": "Агент остановился без завершённого ответа. Проверьте авторизацию и настройки."
+  "ui.agent_failed": "Агент остановился без завершённого ответа. Проверьте авторизацию и настройки.",
+  "ui.agent_plan": "Режим планирования",
+  "ui.agent_plan_hint": "Спланировать задачу до реализации. Применяется к следующему сообщению.",
+  "ui.agent_goal": "Цель",
+  "ui.agent_goal_hint": "Задайте цель: она применится при отправке следующего сообщения.",
+  "ui.agent_actions_timeout": "Не удалось дождаться списка возможностей. Повторите загрузку.",
+  "ui.back_to_add": "Назад к добавлению",
+  "ui.search_agent_actions": "Поиск возможностей агента",
+  "ui.agent_controls": "Обсуждение",
+  "ui.agent_commands": "Команды",
+  "ui.agent_skills": "Навыки",
+  "ui.agent_plugins": "Плагины",
+  "ui.no_agent_actions_found": "Ничего не найдено.",
+  "ui.no_agent_actions": "Агент не вернул возможностей. Проверьте его установку и настройки.",
+  "ui.refresh_agent_actions": "Обновить список",
+  "ui.remove_agent_action": "Убрать: ",
+  "ui.clear_agent_goal": "Убрать цель"
 }
