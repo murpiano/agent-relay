@@ -1,0 +1,17 @@
+const { it } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const manifest = require('../package.json');
+
+it('ships a PNG icon within Marketplace dimensions', () => {
+  const bytes = fs.readFileSync(path.join(__dirname, '..', manifest.icon));
+  assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
+  const width = bytes.readUInt32BE(16);
+  const height = bytes.readUInt32BE(20);
+  assert.ok(width >= 128 && width <= 1024, `Icon width: ${width}`);
+  assert.ok(height >= 128 && height <= 1024, `Icon height: ${height}`);
+  for (const container of manifest.contributes.viewsContainers.activitybar) {
+    assert.ok(fs.existsSync(path.join(__dirname, '..', container.icon)));
+  }
+});
