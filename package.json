@@ -1,6 +1,6 @@
 {
   "name": "codex-claude-ui",
-  "displayName": "Codex Conversation",
+  "displayName": "Codex Claude UI",
   "description": "Keep Codex chats in editor tabs. Search and organize sessions, attach files, and switch between English and Russian.",
   "version": "0.1.0",
   "publisher": "murpiano",
@@ -25,7 +25,7 @@
       "activitybar": [
         {
           "id": "codexConversation",
-          "title": "Codex Conversation",
+          "title": "Codex Claude UI",
           "icon": "resources/logo/activity-icon.svg"
         }
       ]
@@ -75,7 +75,7 @@
       ]
     },
     "configuration": {
-      "title": "Codex Conversation",
+      "title": "Codex Claude UI",
       "properties": {
         "codexConversation.executable": {
           "type": "string",

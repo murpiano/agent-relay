@@ -63,7 +63,7 @@ class AppServer {
       this.ready = undefined;
     });
     const init = await this.request('initialize', {
-      clientInfo: { name: 'codex_claude_ui', title: 'Codex Conversation', version: vscode.extensions.getExtension('murpiano.codex-claude-ui')?.packageJSON.version || '0.1.0' },
+      clientInfo: { name: 'codex_claude_ui', title: 'Codex Claude UI', version: vscode.extensions.getExtension('murpiano.codex-claude-ui')?.packageJSON.version || '0.1.0' },
       capabilities: { experimentalApi: true, requestAttestation: false }
     });
     if (!init) throw new Error(t("ui.codex_app_server_did_not_initialize"));

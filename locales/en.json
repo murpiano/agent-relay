@@ -148,7 +148,7 @@
   "ui.new_folder_name": "New folder name",
   "ui.chat_name": "Chat name",
   "ui.codex_did_not_create_a_chat_copy": "Codex did not create a chat copy.",
-  "ui.open_a_codex_conversation_chat_tab": "Open a Codex Conversation chat tab.",
+  "ui.open_a_codex_conversation_chat_tab": "Open a Codex Claude UI chat tab.",
   "ui.new_session": "New session",
   "ui.toggle": "Toggle ",
   "ui.resets": "Resets ",
