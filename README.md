@@ -2,6 +2,12 @@
 
 # Codex Conversation
 
+<p><img src="docs/screenshot-english.png" alt="English interface preview with a sample conversation" width="100%"></p>
+
+*English interface preview with a sample conversation.*
+
+---
+
 Keep Codex conversations in separate VS Code editor tabs, with a searchable session sidebar and file attachments. Designed for desktop VS Code, with a Windows Explorer picker when working through WSL.
 
 [![CI](https://github.com/murpiano/codex-claude-ui/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/codex-claude-ui/actions/workflows/ci.yml)

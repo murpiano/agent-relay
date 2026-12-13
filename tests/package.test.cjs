@@ -15,3 +15,12 @@ it('ships a PNG icon within Marketplace dimensions', () => {
     assert.ok(fs.existsSync(path.join(__dirname, '..', container.icon)));
   }
 });
+
+it('uses a transparent vector for the activity bar mask', () => {
+  for (const container of manifest.contributes.viewsContainers.activitybar) {
+    assert.equal(path.extname(container.icon), '.svg');
+    const svg = fs.readFileSync(path.join(__dirname, '..', container.icon), 'utf8');
+    assert.match(svg, /viewBox="0 0 24 24"/);
+    assert.doesNotMatch(svg, /<(?:rect|image)\b/, 'No opaque background or embedded bitmap');
+  }
+});

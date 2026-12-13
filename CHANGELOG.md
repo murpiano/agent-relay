@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- Fix the activity bar icon with a transparent monochrome vector.
+- Add an English interface preview directly below the README title.
+
 ## 0.2.1
 
 - Fit the extension icon within Marketplace size limits.
