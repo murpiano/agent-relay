@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import * as os from 'node:os';
 import MarkdownIt from 'markdown-it';
-import { clipboardWindowsFiles, isWindowsDesktop, pickWindowsFiles } from './windows';
+import { attachmentPaths, clipboardWindowsFiles, isWindowsDesktop, pickWindowsFiles } from './windows';
 
 type Json = Record<string, any>;
 type Message = ChatMessage;
@@ -609,7 +609,7 @@ class ChatPanel {
 
   private async resume(): Promise<void> {
     const threadId = this.threadId!;
-    const resumed = await this.server!.request('thread/resume', { threadId });
+    const resumed = await this.server!.request('thread/read', { threadId });
     this.activeCwd = resumed.thread?.cwd || this.cwd;
     this.model = resumed.thread?.model || this.model;
     this.effort = resumed.thread?.reasoningEffort || this.effort;
@@ -624,15 +624,9 @@ class ChatPanel {
       return messages;
     });
     for (const message of this.messages) for (const image of message.images || []) void this.loadImagePreview(image.path);
-    const latest = turns.at(-1);
-    if (latest && ['inProgress', 'in_progress'].includes(latest.status)) {
-      this.turnId = latest.id;
-      this.turnStartedAt = latest.startedAt || (latest.startedAtMs ? latest.startedAtMs / 1000 : Date.now() / 1000);
-      this.turnStartIndex = this.messages.length - (latest.items || []).map((item: Json) => this.asMessage(item)).filter(Boolean).length;
-      this.busy = true;
-      this.startReconciliation();
-      void this.reconcileTurn();
-    }
+    // Reading a native history must not acquire its writer or control a turn
+    // running in another client. Resume only after the user sends a message.
+
   }
 
   private async fromView(message: Json): Promise<void> {
@@ -661,8 +655,10 @@ class ChatPanel {
       if (message.type === 'filePickerOpen') await this.openFilePicker();
       if (message.type === 'pasteNativeClipboard') await this.pasteNativeClipboard(message.requestId, !!message.silent);
       if (message.type === 'pasteDataFiles') await this.pasteDataFiles(Array.isArray(message.files) ? message.files : []);
+      if (message.type === 'dropPaths' && Array.isArray(message.paths)) await this.attachFiles(message.paths);
       if (message.type === 'pasteUris') {
-        const files = String(message.uris || '').split(/\r?\n/).filter(uri => uri.startsWith('file://')).map(uri => vscode.Uri.parse(uri).fsPath);
+        const authority = vscode.workspace.workspaceFolders?.[0]?.uri.authority;
+        const files = String(message.uris || '').split(/\r?\n/).filter(uri => /^(file|vscode-remote):/.test(uri)).map(value => vscode.Uri.parse(value)).filter(uri => uri.scheme === 'file' || (authority && uri.authority === authority)).map(uri => uri.fsPath);
         await this.attachFiles(files);
       }
       if (message.type === 'setPermissionMode' && !this.busy && ['ask', 'approve', 'full'].includes(message.mode)) {
@@ -728,7 +724,8 @@ class ChatPanel {
   }
 
   private async attachFiles(paths: unknown[], names = new Map<string, string>()): Promise<void> {
-    const files = await Promise.all(paths.filter((file): file is string => typeof file === 'string').map(async file => {
+    const normalized = await attachmentPaths(paths.filter((file): file is string => typeof file === 'string'));
+    const files = await Promise.all(normalized.map(async file => {
       const resolved = path.resolve(file);
       if (!(await stat(resolved)).isFile()) throw new Error(`Not a file: ${resolved}`);
       return { path: resolved, name: names.get(resolved) || path.basename(resolved), image: !!imageMime(resolved) };
@@ -1040,15 +1037,25 @@ class ChatPanel {
       if (this.conversation!.archived) throw new Error(t('ui.chat_unavailable'));
       if (this.provider !== 'codex' && this.provider !== 'claude' && !adapters.has(this.provider)) throw new Error('Agent adapter unavailable: ' + this.provider);
       this.turnSynchronizes = !(this.provider === 'claude' && text.startsWith('/'));
-      const handoff = transferContext(this.conversation!, this.provider);
+      let handoff = transferContext(this.conversation!, this.provider);
       if (this.provider === 'codex') {
         await this.connect();
         this.threadId = this.conversation!.bindings.codex?.id;
-        if (this.threadId) await this.server!.request('thread/resume', { threadId: this.threadId });
-        else {
+        if (this.threadId) {
+          try { await this.server!.request('thread/resume', { threadId: this.threadId }); }
+          catch (error) {
+            if (!/already has an active writer/i.test(error instanceof Error ? error.message : String(error))) throw error;
+            const proceed = t('ui.continue_separate');
+            const choice = await vscode.window.showWarningMessage(t('ui.native_session_busy'), { modal: true }, proceed);
+            if (choice !== proceed) throw new Error(t('ui.native_session_cancelled'));
+            this.threadId = undefined;
+          }
+        }
+        if (!this.threadId) {
           const started = await this.server!.request('thread/start', { cwd: this.activeCwd, model: this.model });
           this.threadId = started.thread.id;
           this.conversation!.bindings.codex = { id: this.threadId!, synced: 0 };
+          handoff = transferContext(this.conversation!, this.provider);
         }
       }
       if (this.provider === 'codex' && this.pendingGoal) { await this.server!.request('thread/goal/set', { threadId: this.threadId, objective: this.pendingGoal, origin: 'user' }); this.activeGoal = this.pendingGoal; this.pendingGoal = undefined; }

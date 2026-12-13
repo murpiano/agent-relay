@@ -9,7 +9,7 @@ const {createRequire}=require('node:module');
 const root=path.join(__dirname,'..');
 const localRequire=createRequire(path.join(root,'dist/extension.js'));
 const wait=async predicate=>{for(let n=0;n<200;n++){if(predicate())return;await new Promise(r=>setTimeout(r,5));}throw new Error('Timed out');};
-async function fixture({liveCodex=false}={}){
+async function fixture({liveCodex=false,writerConflict=false,continueSeparate=false}={}){
  const directory=await fsp.mkdtemp(path.join(os.tmpdir(),'handoff-'));
  const requests=[],posted=[];let serial=0,claudeFailure=false,approval=false;
  class TestServer{
@@ -18,7 +18,8 @@ async function fixture({liveCodex=false}={}){
    requests.push({provider:'codex',method,value});
    if(method==='model/list')return {data:[{model:'test-model',displayName:'Test',isDefault:true,supportedReasoningEfforts:[]}]};
    if(method==='thread/start')return {thread:{id:'native-codex'}};
-   if(method==='thread/resume')return {thread:{cwd:directory}};
+   if(method==='thread/resume'){if(writerConflict)throw new Error('thread already has an active writer');return {thread:{cwd:directory}};}
+   if(method==='thread/read')return {thread:{cwd:directory}};
    if(method==='thread/turns/list')return {data:[]};
    if(method==='turn/start'){
     const id='turn-'+(++serial);
@@ -40,9 +41,9 @@ async function fixture({liveCodex=false}={}){
   })();q.supportedModels=async()=>[{value:'test-claude',displayName:'Claude test'}];return q;
  }};
  const context={extensionUri:{fsPath:root},globalStorageUri:{fsPath:directory},globalState:{get:(_k,d)=>d},workspaceState:{get:(_k,d)=>d}};
- const vscode={workspace:{workspaceFolders:[{uri:{fsPath:directory}}],getConfiguration:()=>({get:(_k,d)=>d})},extensions:{getExtension:()=>undefined},env:{language:'en'},Uri:{joinPath:(u,...p)=>({fsPath:path.join(u.fsPath,...p)})}};
+ const vscode={window:{showWarningMessage:async(...args)=>{requests.push({warning:args[0]});return continueSeparate?args[2]:undefined;}},workspace:{workspaceFolders:[{uri:{fsPath:directory}}],getConfiguration:()=>({get:(_k,d)=>d})},extensions:{getExtension:()=>undefined},env:{language:'en'},Uri:{joinPath:(u,...p)=>({fsPath:path.join(u.fsPath,...p)})}};
  const exports={};
- vm.runInNewContext(fs.readFileSync(path.join(root,'dist/extension.js'),'utf8').replaceAll('new AppServer(', liveCodex?'new AppServer(':'new TestServer(')+'\nexports.ChatPanel=ChatPanel;', {exports,TestServer,Buffer,process,setTimeout,clearTimeout,setInterval,clearInterval,AbortController,require:n=>n==='vscode'?vscode:n==='./i18n'?{t:(k,args)=>k+(args?JSON.stringify(args):''),localization:()=>({language:'en'})}:n==='./claude'?{...localRequire(n),claudeSdk:async()=>sdk}:n==='./windows'?{}:localRequire(n)});
+ vm.runInNewContext(fs.readFileSync(path.join(root,'dist/extension.js'),'utf8').replaceAll('new AppServer(', liveCodex?'new AppServer(':'new TestServer(')+'\nexports.ChatPanel=ChatPanel;', {exports,TestServer,Buffer,process,setTimeout,clearTimeout,setInterval,clearInterval,AbortController,require:n=>n==='vscode'?vscode:n==='./i18n'?{t:(k,args)=>k+(args?JSON.stringify(args):''),localization:()=>({language:'en'})}:n==='./claude'?{...localRequire(n),claudeSdk:async()=>sdk}:n==='./windows'?{attachmentPaths:async paths=>paths}:localRequire(n)});
  const panels=[];
  const create=(id)=>{
   const panel={title:'New chat',visible:true,webview:{asWebviewUri:u=>u.fsPath,cspSource:'self',postMessage:m=>{posted.push(JSON.parse(JSON.stringify(m)));return Promise.resolve(true);},onDidReceiveMessage(){}},onDidDispose(){},onDidChangeViewState(){},reveal(){}};
@@ -194,5 +195,42 @@ it('keeps handoff context unsynchronized after a Claude slash command',async()=>
   assert.equal(chat.conversation.bindings.claude.synced,0);
   await chat.send('Continue');
   assert.match(f.requests.filter(r=>r.provider==='claude').at(-1).input.message.content[0].text,/Important context/);
+ }finally{await f.cleanup();}
+});
+
+it('reads native history without taking ownership of its writer',async()=>{
+ const f=await fixture({writerConflict:true});try{
+  const chat=f.create('native-existing');await wait(()=>!chat.initializing);
+  assert.ok(chat.conversation);assert.ok(f.requests.some(r=>r.method==='thread/read'));
+  assert.ok(!f.requests.some(r=>r.method==='thread/resume'));
+  await assert.rejects(chat.send('Keep my draft'),/native_session_cancelled/);
+  assert.equal(chat.busy,false);assert.equal(chat.releaseLock,undefined);
+  assert.ok(f.posted.some(m=>m.type==='sendFailed'&&m.text==='Keep my draft'));
+  assert.ok(!f.requests.some(r=>r.method==='thread/start'));
+ }finally{await f.cleanup();}
+});
+it('continues a busy native chat separately only after the user chooses it',async()=>{
+ const f=await fixture({writerConflict:true,continueSeparate:true});try{
+  const chat=f.create('native-existing');await wait(()=>!chat.initializing);
+  chat.messages.push({id:'earlier',kind:'user',provider:'codex',text:'Keep this decision'});
+  chat.conversation.bindings.codex.synced=1;await chat.persistConversation();
+  await chat.send('Continue');await wait(()=>!chat.busy);
+  assert.ok(f.requests.some(r=>r.warning));
+  const turn=f.requests.find(r=>r.method==='turn/start').value;
+  assert.match(turn.input[0].text,/Keep this decision/);
+  assert.equal(chat.conversation.bindings.codex.id,'native-codex');
+ }finally{await f.cleanup();}
+});
+it('stores dropped file bytes and exposes them as an attachment',async()=>{
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);
+  await chat.pasteDataFiles([{name:'example.txt',base64:Buffer.from('File contents').toString('base64')}]);
+  const attachment=f.posted.find(m=>m.type==='files').files[0];
+  assert.equal(attachment.name,'example.txt');assert.equal(await fsp.readFile(attachment.path,'utf8'),'File contents');
+  assert.ok(chat.selectedFiles.has(attachment.path));
+  await chat.send('Read the attachment',[attachment]);await wait(()=>!chat.busy);
+  assert.ok(f.requests.find(r=>r.method==='turn/start').value.input.some(input=>input.type==='mention'&&input.path===attachment.path));
+  await chat.selectProvider('claude');await chat.send('Read it too',[attachment]);
+  assert.ok(JSON.stringify(f.requests.find(r=>r.provider==='claude').input).includes(attachment.path));
  }finally{await f.cleanup();}
 });
