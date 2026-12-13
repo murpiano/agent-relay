@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- Rename the display name to Agent Chat; keep the extension ID and settings.
+- Share persistent conversations across Codex, Claude Code, and registered adapters.
+- Resume native sessions and transfer the missing visible history when switching.
+- Add Claude approvals, questions, cancellation, and executable configuration.
+- Export shared chats with available images and protect concurrent writes.
+- Expose a versioned API for additional coding-agent adapters.
+- Claude live inference remains unverified without an authenticated account.
+
+
 ## 0.2.3
 
 - Use the Codex Claude UI name throughout the interface, listing and documentation.

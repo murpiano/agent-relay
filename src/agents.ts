@@ -1,0 +1,41 @@
+import type { ChatMessage } from './conversations';
+
+/** Public API v1. Adapters run in the same VS Code extension host. */
+export interface AgentRequest {
+  prompt: string;
+  cwd: string;
+  sessionId?: string;
+  model?: string;
+  files: { path: string; name: string; image?: boolean }[];
+  signal: AbortSignal;
+  permissionMode: 'ask' | 'approve' | 'full';
+  requestPermission(tool: string, input: Record<string, unknown>): Promise<{
+    behavior: 'allow' | 'deny'; updatedInput?: Record<string, unknown>; message?: string;
+  }>;
+}
+export type AgentEvent =
+  | { type: 'session'; id: string }
+  | { type: 'message'; message: Pick<ChatMessage, 'id' | 'text' | 'title' | 'status' | 'phase'> & { kind: 'assistant' | 'tool' } }
+  | { type: 'done' };
+export interface AgentAdapter {
+  id: string;
+  label: string;
+  models?: { id: string; label: string }[];
+  run(request: AgentRequest): AsyncIterable<AgentEvent>;
+}
+export interface AgentChatApi {
+  readonly version: 1;
+  registerAgent(adapter: AgentAdapter): { dispose(): void };
+}
+export const adapters = new Map<string, AgentAdapter>();
+export function agentDescriptors(): { id: string; label: string }[] {
+  return [{ id: 'codex', label: 'Codex' }, { id: 'claude', label: 'Claude' }, ...[...adapters.values()].map(({ id, label }) => ({ id, label }))];
+}
+export function registerAgent(adapter: AgentAdapter, changed = () => {}): { dispose(): void } {
+  if (!adapter || !/^[a-z][a-z0-9.-]{1,63}$/.test(adapter.id) || ['codex', 'claude'].includes(adapter.id)) throw new Error('Invalid or reserved agent ID');
+  if (adapters.has(adapter.id)) throw new Error('Agent already registered: ' + adapter.id);
+  if (typeof adapter.label !== 'string' || !adapter.label.trim() || typeof adapter.run !== 'function') throw new Error('An agent needs a label and run()');
+  const registered = { ...adapter, models: adapter.models?.map(model => ({ ...model })) };
+  adapters.set(registered.id, registered); changed();
+  return { dispose() { if (adapters.get(registered.id) === registered) { adapters.delete(registered.id); changed(); } } };
+}

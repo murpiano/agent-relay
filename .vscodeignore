@@ -16,3 +16,4 @@ dist/nativeBridge.js
 resources/murpiano-signature.gif
 tests/**
 premium-audit.json
+node_modules/@anthropic-ai/claude-agent-sdk-*/**

@@ -1,0 +1,128 @@
+const { it }=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const fsp=require('node:fs/promises');
+const path=require('node:path');
+const os=require('node:os');
+const vm=require('node:vm');
+const {createRequire}=require('node:module');
+const root=path.join(__dirname,'..');
+const localRequire=createRequire(path.join(root,'dist/extension.js'));
+const wait=async predicate=>{for(let n=0;n<200;n++){if(predicate())return;await new Promise(r=>setTimeout(r,5));}throw new Error('Timed out');};
+async function fixture({liveCodex=false}={}){
+ const directory=await fsp.mkdtemp(path.join(os.tmpdir(),'handoff-'));
+ const requests=[],posted=[];let serial=0,claudeFailure=false,approval=false;
+ class TestServer{
+  async start(){} dispose(){} respond(){}
+  async request(method,value){
+   requests.push({provider:'codex',method,value});
+   if(method==='model/list')return {data:[{model:'test-model',displayName:'Test',isDefault:true,supportedReasoningEfforts:[]}]};
+   if(method==='thread/start')return {thread:{id:'native-codex'}};
+   if(method==='thread/resume')return {thread:{cwd:directory}};
+   if(method==='thread/turns/list')return {data:[]};
+   if(method==='turn/start'){
+    const id='turn-'+(++serial);
+    setTimeout(()=>{this.onEvent({method:'item/completed',params:{item:{type:'agentMessage',id:'answer-'+serial,text:'Codex reply '+serial,phase:'final_answer'}}});this.onEvent({method:'turn/completed',params:{turn:{id,status:'completed',durationMs:10}}});},5);
+    return {turn:{id}};
+   }
+   return {};
+  }
+ }
+ const sdk={query({prompt,options}){
+  const q=(async function*(){
+   let input;for await(const row of prompt)input=row;
+   requests.push({provider:'claude',input,options});
+   if(claudeFailure)throw new Error('Claude login required');
+   yield {type:'system',subtype:'init',session_id:'native-claude',model:'test-claude'};
+   if(approval){const result=await options.canUseTool('Bash',{command:'pwd'},{signal:options.abortController.signal});requests.push({approval:result});}
+   yield {type:'assistant',message:{id:'claude-'+(++serial),content:[{type:'text',text:'Claude reply '+serial}]}};
+   yield {type:'result',is_error:false,result:'Done',usage:{input_tokens:10,output_tokens:2}};
+  })();q.supportedModels=async()=>[{value:'test-claude',displayName:'Claude test'}];return q;
+ }};
+ const context={extensionUri:{fsPath:root},globalStorageUri:{fsPath:directory},globalState:{get:(_k,d)=>d},workspaceState:{get:(_k,d)=>d}};
+ const vscode={workspace:{workspaceFolders:[{uri:{fsPath:directory}}],getConfiguration:()=>({get:(_k,d)=>d})},extensions:{getExtension:()=>undefined},env:{language:'en'},Uri:{joinPath:(u,...p)=>({fsPath:path.join(u.fsPath,...p)})}};
+ const exports={};
+ vm.runInNewContext(fs.readFileSync(path.join(root,'dist/extension.js'),'utf8').replaceAll('new AppServer(', liveCodex?'new AppServer(':'new TestServer(')+'\nexports.ChatPanel=ChatPanel;', {exports,TestServer,Buffer,process,setTimeout,clearTimeout,setInterval,clearInterval,AbortController,require:n=>n==='vscode'?vscode:n==='./i18n'?{t:(k,args)=>k+(args?JSON.stringify(args):''),localization:()=>({language:'en'})}:n==='./claude'?{...localRequire(n),claudeSdk:async()=>sdk}:n==='./windows'?{}:localRequire(n)});
+ const panels=[];
+ const create=(id)=>{
+  const panel={title:'New chat',visible:true,webview:{asWebviewUri:u=>u.fsPath,cspSource:'self',postMessage:m=>{posted.push(JSON.parse(JSON.stringify(m)));return Promise.resolve(true);},onDidReceiveMessage(){}},onDidDispose(){},onDidChangeViewState(){},reveal(){}};
+  const chat=new exports.ChatPanel(context,panel,id,()=>{},()=>{},()=>{});panels.push(chat);return chat;
+ };
+ return {create,requests,posted,setFailure:v=>claudeFailure=v,setApproval:v=>approval=v,cleanup:async()=>{for(const panel of panels)panel.dispose();await new Promise(r=>setTimeout(r,25));await fsp.rm(directory,{recursive:true,force:true});}};
+}
+it('continues Codex → Claude → Codex and restores the common history after reopening',async()=>{
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);
+  await chat.send('Design the feature');await wait(()=>!chat.busy);
+  await chat.selectProvider('claude');await chat.send('Review that design');await wait(()=>!chat.busy);
+  const claude=f.requests.find(r=>r.provider==='claude');
+  assert.match(claude.input.message.content[0].text,/Design the feature/);assert.match(claude.input.message.content[0].text,/Codex reply/);
+  await chat.selectProvider('codex');await chat.send('Implement the review');await wait(()=>!chat.busy);
+  const final=f.requests.filter(r=>r.method==='turn/start').at(-1).value.input[0].text;
+  assert.match(final,/Claude reply/);assert.doesNotMatch(final,/Design the feature/);
+  assert.equal(chat.messages.filter(m=>m.kind==='user').length,3);
+  assert.ok(chat.messages.every(m=>!m.text.includes('Conversation handoff')));
+  const reopened=f.create(chat.id);await wait(()=>!reopened.initializing);assert.deepEqual(JSON.parse(JSON.stringify(reopened.messages)),JSON.parse(JSON.stringify(chat.messages)));
+ }finally{await f.cleanup();}
+});
+it('routes Claude approvals and releases the conversation after an authentication failure',async()=>{
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);await chat.selectProvider('claude');f.setApproval(true);
+  const turn=chat.send('Inspect the project');await wait(()=>f.posted.some(m=>m.type==='approval'));
+  const approval=f.posted.find(m=>m.type==='approval');chat.answer({key:approval.key,decision:'decline'});await turn;await wait(()=>!chat.busy);
+  assert.equal(f.requests.find(r=>r.approval).approval.behavior,'deny');
+  const synced=chat.conversation.bindings.claude.synced;
+  f.setFailure(true);await assert.rejects(chat.send('Another message'),/login required/);assert.equal(chat.busy,false);assert.equal(chat.releaseLock,undefined);
+  assert.equal(chat.conversation.bindings.claude.synced,synced);
+  await chat.selectProvider('codex');await chat.send('Continue here');await wait(()=>!chat.busy);
+ }finally{await f.cleanup();}
+});
+it('lets a third-party agent join, resume, and hand the conversation back to Codex',async()=>{
+ const {registerAgent}=localRequire('./agents');const calls=[];
+ const registration=registerAgent({id:'example.agent',label:'Example',async *run(request){calls.push(request);yield {type:'session',id:'example-session'};yield {type:'message',message:{id:'reply',kind:'assistant',text:'Independent agent reply'}};yield {type:'done'};}});
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);await chat.send('Initial design');await wait(()=>!chat.busy);
+  await chat.selectProvider('example.agent');await chat.send('Review');assert.match(calls[0].prompt,/Initial design/);
+  await chat.send('Continue');assert.equal(calls[1].sessionId,'example-session');assert.equal(calls[1].prompt,'Continue');
+  await chat.selectProvider('codex');await chat.send('Apply the review');await wait(()=>!chat.busy);
+  assert.match(f.requests.filter(r=>r.method==='turn/start').at(-1).value.input[0].text,/Independent agent reply/);
+  await chat.selectProvider('example.agent');registration.dispose();await assert.rejects(chat.send('Missing adapter'),/unavailable/);assert.equal(chat.busy,false);
+  await chat.selectProvider('codex');assert.equal(chat.provider,'codex');
+ }finally{registration.dispose();await f.cleanup();}
+});
+it('cancels a third-party turn, denies its pending permission, and preserves unsynced history',async()=>{
+ const {registerAgent}=localRequire('./agents');let decision;
+ const registration=registerAgent({id:'cancel.agent',label:'Cancellable',async *run(request){yield {type:'session',id:'cancel-session'};decision=await request.requestPermission('Write',{path:'example.txt'});if(request.signal.aborted)return;yield {type:'done'};}});
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);await chat.selectProvider('cancel.agent');
+  const running=chat.send('Write');await wait(()=>f.posted.some(m=>m.type==='approval'));chat.claudeAbort.abort();await running;
+  assert.equal(decision.behavior,'deny');assert.equal(chat.busy,false);assert.equal(chat.conversation.bindings['cancel.agent'].synced,0);assert.equal(chat.releaseLock,undefined);
+ }finally{registration.dispose();await f.cleanup();}
+});
+
+it('live Codex receives context from an independent adapter', {skip:!process.env.AGENT_CHAT_LIVE_CODEX,timeout:120000},async()=>{
+ const {registerAgent}=localRequire('./agents');
+ const registration=registerAgent({id:'smoke.agent',label:'Smoke',async *run(){yield {type:'message',message:{id:'one',kind:'assistant',text:'The project verification word is amber.'}};yield {type:'done'};}});
+ const f=await fixture({liveCodex:true});try{
+  const chat=f.create();
+  for(let n=0;chat.initializing&&n<600;n++)await new Promise(r=>setTimeout(r,100));
+  assert.equal(chat.initializing,false);await chat.selectProvider('smoke.agent');await chat.send('Set a verification word');
+  await chat.selectProvider('codex');
+  await chat.send('Read the quoted conversation. Reply only with the verification word stated by the previous agent. Do not use any tools.');
+  for(let n=0;chat.busy&&n<1000;n++)await new Promise(r=>setTimeout(r,100));
+  assert.equal(chat.busy,false);const answer=chat.messages.filter(m=>m.kind==='assistant'&&m.provider==='codex').at(-1);
+  assert.match(answer?.text||'',/amber/i);
+ }finally{registration.dispose();await f.cleanup();}
+});
+it('a blocked second window cannot overwrite the running conversation',async()=>{
+ const {registerAgent}=localRequire('./agents');let release;
+ const registration=registerAgent({id:'blocking.agent',label:'Blocking',async *run(){await new Promise(r=>release=r);yield {type:'message',message:{id:'answer',kind:'assistant',text:'Saved answer'}};yield {type:'done'};}});
+ const f=await fixture();try{
+  const first=f.create();await wait(()=>!first.initializing);await first.selectProvider('blocking.agent');
+  const second=f.create(first.id);await wait(()=>!second.initializing);
+  const running=first.send('First window request');await wait(()=>!!release);
+  await assert.rejects(second.send('Second window request'),/busy in another window/);release();await running;
+  const restored=f.create(first.id);await wait(()=>!restored.initializing);
+  assert.ok(restored.messages.some(m=>m.text==='First window request'));assert.ok(restored.messages.some(m=>m.text==='Saved answer'));assert.ok(!restored.messages.some(m=>m.text==='Second window request'));
+ }finally{release?.();registration.dispose();await f.cleanup();}
+});
