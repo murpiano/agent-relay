@@ -223,5 +223,12 @@
   "ui.no_agent_actions": "Агент не вернул возможностей. Проверьте его установку и настройки.",
   "ui.refresh_agent_actions": "Обновить список",
   "ui.remove_agent_action": "Убрать: ",
-  "ui.clear_agent_goal": "Убрать цель"
+  "ui.clear_agent_goal": "Убрать цель",
+  "ui.features_unavailable": "Некоторые функции не удалось загрузить",
+  "ui.commands_and_skills": "Команды и навыки",
+  "ui.claude_prompt": "Чем могу помочь?",
+  "ui.native_session_busy": "Этот чат открыт в другом окне Codex. Продолжить в отдельной сессии с общей историей разговора?",
+  "ui.continue_separate": "Продолжить в отдельной сессии",
+  "ui.native_session_cancelled": "Сообщение не отправлено. Закройте другой чат Codex или отправьте снова и выберите отдельную сессию.",
+  "ui.drop_files_only": "Перетаскивайте файлы, не папки."
 }

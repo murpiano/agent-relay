@@ -222,3 +222,15 @@ body.sidebar #app { min-height: 100%; }
 @media (max-width: 600px) { .stream { padding: 18px 16px 25px; }.dock { width: calc(100% - 24px); margin-bottom: 10px; }.entry.user { max-width: 88%; } }
 @media (max-width: 480px) { .controls { gap: 3px; }.statusChip { padding: 3px 6px; }.statusChip span { display: none; }.modelChip { max-width: 80px; }.permissionButton { max-width: 88px; }.permissionButton svg:first-child { display: none; }.controlIcon { width: 26px; }.fileChip.imageChip { width: 112px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }.toolRun.running .toolRunDot, .activityRow.running .activityDot { animation: none; }.activityRow.running .progressCopy, .toolRun.running .progressCopy, .thinkingCompact .progressCopy { animation: none; background: none; color: var(--activeText); -webkit-text-fill-color: currentColor; } }
+
+/* Provider composers share existing tokens and controls. */
+.composerHeader { display: flex; justify-content: flex-end; padding: 0 4px 4px; }
+.claudeComposer { border-radius: 12px; }
+.claudeComposer .send { border-radius: 6px; background: var(--vscode-button-background, #b57857); color: var(--vscode-button-foreground, #fff); }
+.claudeComposer .send:disabled { background: var(--muted); color: var(--surface); }
+.nativeMenu { right: auto; width: min(360px, 100%); max-height: min(300px, 45vh); padding: 7px; border-radius: 12px; }
+.actionCopy { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1; }
+.actionLabel { flex-shrink: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actionDescription { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.agentActionSearch { width: 100%; margin: 0 0 4px; }
+.composer.dropTarget { outline: 2px solid var(--vscode-focusBorder, #5686a9); outline-offset: 2px; }

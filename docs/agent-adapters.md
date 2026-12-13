@@ -73,8 +73,11 @@ All registered agents must support cancellation and report errors accurately. Te
 
 ## Agent actions
 
-Optionally implement `listActions({ cwd, signal })` to populate **+ → agent +**.
-Typing `/` in an empty composer opens the same searchable menu. Return entries
+Optionally implement `listActions({ cwd, signal })` to populate the composer command menu.
+Typing `/` in an empty composer opens the searchable command menu.
+The composer switches layout with the selected provider. Codex exposes
+controls and installed plugins directly under `+`; Claude keeps attachments
+under `+` and commands under `/`. Return entries
 with `id`, `label`, optional `description`, `group` (`commands`, `skills`,
 `plugins`, or `controls`), and `prompt`. Selecting an entry inserts its prompt
 into the draft; it does not call `run`. The user can edit it before sending.

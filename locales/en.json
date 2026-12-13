@@ -223,5 +223,12 @@
   "ui.no_agent_actions": "No features returned by this agent. Check its installation and configuration.",
   "ui.refresh_agent_actions": "Refresh features",
   "ui.remove_agent_action": "Remove: ",
-  "ui.clear_agent_goal": "Clear goal"
+  "ui.clear_agent_goal": "Clear goal",
+  "ui.features_unavailable": "Some features could not be loaded",
+  "ui.commands_and_skills": "Commands and skills",
+  "ui.claude_prompt": "How can I help?",
+  "ui.native_session_busy": "This chat is open in another Codex window. Continue in a separate session with the shared conversation history?",
+  "ui.continue_separate": "Continue in a separate session",
+  "ui.native_session_cancelled": "Message not sent. Close the other Codex chat, or send again and choose a separate session.",
+  "ui.drop_files_only": "Drop files, not folders."
 }

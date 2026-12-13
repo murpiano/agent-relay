@@ -85,3 +85,12 @@ if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) {
 [Console]::WriteLine((ConvertTo-Json -InputObject $files -Compress))`;
   return toHostPaths(JSON.parse(await powerShell(script)));
 }
+
+/** Normalize Explorer paths on the extension host, including Windows -> WSL. */
+export async function attachmentPaths(paths: string[]): Promise<string[]> {
+  return Promise.all(paths.map(async file => {
+    const normalized = /^\/[a-z]:[\\/]/i.test(file) ? file.slice(1) : file.startsWith('//') ? file.replace(/\//g, '\\') : file;
+    if (/^[a-z]:[\\/]/i.test(normalized) || normalized.startsWith('\\\\')) return (await toHostPaths([normalized]))[0];
+    return file;
+  }));
+}
