@@ -119,4 +119,4 @@ CI checks types, browser-script syntax, translations, conversation persistence, 
 
 ---
 
-<sub>Authored by murpiano</sub>
+<a href="https://github.com/murpiano"><img src="resources/murpiano-signature.gif" alt="Authored by murpiano" height="95"></a>
