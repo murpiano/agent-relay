@@ -147,11 +147,11 @@
   "author": "Bogdan Trotsenko",
   "repository": {
     "type": "git",
-    "url": "https://github.com/murpiano/agentrelay.git"
+    "url": "https://github.com/murpiano/agent-relay.git"
   },
-  "homepage": "https://github.com/murpiano/agentrelay#readme",
+  "homepage": "https://github.com/murpiano/agent-relay#readme",
   "bugs": {
-    "url": "https://github.com/murpiano/agentrelay/issues"
+    "url": "https://github.com/murpiano/agent-relay/issues"
   },
   "keywords": [
     "agentrelay",
