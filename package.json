@@ -1,8 +1,8 @@
 {
   "name": "codex-claude-ui",
-  "displayName": "Agent Chat",
-  "description": "Open original Codex and Claude Code interfaces from one conversation sidebar, and transfer history between agents.",
-  "version": "0.1.0",
+  "displayName": "AgentRelay",
+  "description": "One sidebar for Codex, Claude Code and OpenAI-compatible models. Continue conversations across agents, manage files and track usage.",
+  "version": "0.6.0",
   "publisher": "murpiano",
   "private": true,
   "engines": {
@@ -19,15 +19,16 @@
     "onCommand:codexConversation.open",
     "onCommand:codexConversation.newChat",
     "onCommand:codexConversation.addFiles",
-    "onCommand:codexConversation.nativeHandoff"
+    "onCommand:codexConversation.nativeHandoff",
+    "onCommand:codexConversation.importResources"
   ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
           "id": "codexConversation",
-          "title": "Agent Chat",
-          "icon": "resources/logo/activity-icon.svg"
+          "title": "AgentRelay",
+          "icon": "resources/logo/agent-relay-activity.svg"
         }
       ]
     },
@@ -61,13 +62,18 @@
       {
         "command": "codexConversation.nativeHandoff",
         "title": "%command.nativeHandoff%"
+      },
+      {
+        "command": "codexConversation.importResources",
+        "title": "%command.importResources%",
+        "icon": "$(add)"
       }
     ],
     "keybindings": [
       {
-        "command": "codexConversation.addFiles",
+        "command": "codexConversation.importResources",
         "key": "ctrl+shift+f",
-        "when": "activeWebviewPanelId == codexConversation.chat"
+        "when": "workspaceFolderCount != 0"
       }
     ],
     "menus": {
@@ -75,12 +81,17 @@
         {
           "command": "codexConversation.openSettings",
           "when": "view == codexConversation.view",
-          "group": "navigation"
+          "group": "navigation@2"
+        },
+        {
+          "command": "codexConversation.importResources",
+          "when": "view == codexConversation.view",
+          "group": "navigation@1"
         }
       ]
     },
     "configuration": {
-      "title": "Agent Chat",
+      "title": "AgentRelay",
       "properties": {
         "codexConversation.executable": {
           "type": "string",
@@ -97,7 +108,7 @@
           "enumItemLabels": [
             "%language.auto%",
             "English",
-            "Русский"
+            "\u0420\u0443\u0441\u0441\u043a\u0438\u0439"
           ],
           "default": "auto",
           "scope": "application",
@@ -136,15 +147,18 @@
   "author": "Bogdan Trotsenko",
   "repository": {
     "type": "git",
-    "url": "https://github.com/murpiano/codex-claude-ui.git"
+    "url": "https://github.com/murpiano/agentrelay.git"
   },
-  "homepage": "https://github.com/murpiano/codex-claude-ui#readme",
+  "homepage": "https://github.com/murpiano/agentrelay#readme",
   "bugs": {
-    "url": "https://github.com/murpiano/codex-claude-ui/issues"
+    "url": "https://github.com/murpiano/agentrelay/issues"
   },
   "keywords": [
+    "agentrelay",
     "codex",
     "claude",
+    "openrouter",
+    "ollama",
     "agents",
     "chat",
     "sessions"
@@ -159,5 +173,5 @@
     },
     "virtualWorkspaces": false
   },
-  "icon": "resources/logo/codex-claude-ui-marketplace.png"
+  "icon": "resources/logo/agent-relay-logo.png"
 }

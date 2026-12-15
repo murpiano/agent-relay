@@ -1,9 +1,19 @@
+import { codexUsage, Usage } from './usage';
+import { readClaudeUsage } from './agentUsage';
+import { initializeApiAgents, readApiUsage, apiConnections, configureApiConnection, updateApiConnection, removeApiConnection, removeApiModel } from './apiAgents';
+import { initializeConnectedAgents, connectedAgents, addConnectedAgent, showAgentDetails, configureAgent, setAgentConnected, setAgentEnabled, synchronizeAgentLanguages, registerNativeAgent, integrationFor } from './connectedAgents';
+import { prepareResources, copyResources } from './resources';
+import { OpeningTabs } from './openingTabs';
+import { LinkedNative, NativeSelection, contextRoot } from './linkedNative';
+import { resolveCodexExecutable, verifyCodexCwd, availableCodexCwd } from './codexExecutable';
+import { createCodexPeer } from './codexPeer';
+import { NativeContext } from './nativeContext';
 import { NativeWindows, NativeTranscript, nativeProvider } from './nativeWindows';
 import { NativeAction, codexSkills, installedPlugins, claudeCommands, claudePrompt } from './agentActions';
 import { adapters, agentDescriptors, registerAgent, AgentChatApi } from './agents';
 import { ConversationStore, Conversation, ChatMessage, Provider, importedId, newConversation, transferContext, exportConversation, importConversation } from './conversations';
 import { claudeSdk, claudeSessions, claudeMessages, readClaudeSession } from './claude';
-import { localization, t } from './i18n';
+import { localization, language, t } from './i18n';
 import * as vscode from 'vscode';
 import { ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -12,13 +22,15 @@ import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import * as os from 'node:os';
 import MarkdownIt from 'markdown-it';
-import { attachmentPaths, clipboardWindowsFiles, isWindowsDesktop, pickWindowsFiles } from './windows';
+import { attachmentPaths, clipboardWindowsFiles, copyWindowsFiles, isWindowsDesktop, pickWindowsFiles } from './windows';
 
 type Json = Record<string, any>;
 type Message = ChatMessage;
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 type PermissionMode = 'ask' | 'approve' | 'full';
 type ReasoningMode = 'detailed' | 'compact';
+const listedAgents = () => [...connectedAgents(), ...apiConnections()];
+const selectableAgents = () => listedAgents().filter(agent => agent.enabled && (!agent.id.startsWith('api-') || agent.models.some(model => model.enabled)));
 const viewType = 'codexConversation.chat';
 const showReasoningKey = 'codexConversation.showReasoning';
 const reasoningModeKey = 'codexConversation.reasoningMode';
@@ -48,7 +60,9 @@ class AppServer {
   }
 
   private async launch(): Promise<void> {
-    const child = spawn(this.executable, ['app-server', '--stdio'], { cwd: this.cwd, stdio: 'pipe', windowsHide: true });
+    await verifyCodexCwd(this.cwd);
+    const executable = await resolveCodexExecutable(this.executable, vscode.extensions.getExtension('openai.chatgpt')?.extensionPath);
+    const child = spawn(executable, ['app-server', '--stdio'], { cwd: this.cwd, stdio: 'pipe', windowsHide: true });
     this.process = child;
     const reader = readline.createInterface({ input: child.stdout });
     reader.on('line', line => {
@@ -68,7 +82,7 @@ class AppServer {
       this.ready = undefined;
     });
     const init = await this.request('initialize', {
-      clientInfo: { name: 'codex_claude_ui', title: 'Agent Chat', version: vscode.extensions.getExtension('murpiano.codex-claude-ui')?.packageJSON.version || '0.1.0' },
+      clientInfo: { name: 'codex_claude_ui', title: 'AgentRelay', version: vscode.extensions.getExtension('murpiano.codex-claude-ui')?.packageJSON.version || '0.1.0' },
       capabilities: { experimentalApi: true, requestAttestation: false }
     });
     if (!init) throw new Error(t("ui.codex_app_server_did_not_initialize"));
@@ -105,18 +119,30 @@ class AppServer {
 }
 
 function webviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, script: string): string {
-  webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')] };
+  webview.options = {
+    enableScripts: true,
+    localResourceRoots: [
+      vscode.Uri.joinPath(context.extensionUri, 'media'),
+      vscode.Uri.joinPath(context.extensionUri, 'resources', 'providers'),
+      vscode.Uri.joinPath(context.extensionUri, 'resources', 'logo')
+    ]
+  };
   const nonce = crypto.randomBytes(16).toString('base64');
   const css = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'view.css'));
   const localeScript = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'i18n.js'));
+  const providerIcons = Object.fromEntries(['codex', 'claude'].map(provider => [provider, webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'resources', 'providers', provider + '.svg')).toString()]));
+  const agentRelayLogo = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'resources', 'logo', 'agent-relay-logo.png')).toString();
   const initialLocale = JSON.stringify(localization()).replace(/</g, '\\u003c');
   const js = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', script));
-  return `<!doctype html><html lang="${localization().language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';"><link rel="stylesheet" href="${css}"></head><body class="${script === 'sessions.js' ? 'sidebar' : 'chat'}"><main id="app"></main><script nonce="${nonce}">window.initialLocalization=${initialLocale};</script><script nonce="${nonce}" src="${localeScript}"></script><script nonce="${nonce}" src="${js}"></script></body></html>`;
+  return `<!doctype html><html lang="${localization().language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';"><link rel="stylesheet" href="${css}"></head><body class="${script === 'sessions.js' ? 'sidebar' : 'chat'}"><main id="app"></main><script nonce="${nonce}">window.initialLocalization=${initialLocale};window.agentRelayLogo=${JSON.stringify(agentRelayLogo).replace(/</g, '\\u003c')};window.providerIcons=${JSON.stringify(providerIcons).replace(/</g, '\\u003c')};</script><script nonce="${nonce}" src="${localeScript}"></script><script nonce="${nonce}" src="${js}"></script></body></html>`;
 }
 
 class SessionsView implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private server?: AppServer;
+  private usage: Record<string, Usage> = {};
+  private usagePending = false;
+  private usageUpdated = 0;
   private account: Json | null = null;
   private limits: Json | null = null;
   private threads: Json[] = [];
@@ -134,7 +160,9 @@ class SessionsView implements vscode.WebviewViewProvider {
     this.view = view;
     view.webview.html = webviewHtml(view.webview, this.context, 'sessions.js');
     view.webview.onDidReceiveMessage(message => void this.fromView(message));
-    view.onDidDispose(() => { this.view = undefined; });
+    const usageTimer = setInterval(() => { if (view.visible) void this.refreshUsage(); }, 60000);
+    view.onDidChangeVisibility(() => { if (view.visible) void this.refreshUsage(); });
+    view.onDidDispose(() => { clearInterval(usageTimer); this.view = undefined; });
     this.postState();
     try { await this.refresh(); } catch (error) { this.report(error); }
   }
@@ -157,11 +185,36 @@ class SessionsView implements vscode.WebviewViewProvider {
   }
 
   private postState(): void {
-    void this.view?.webview.postMessage({ type: 'state', localization: localization(), providers: agentDescriptors(), account: this.account, limits: this.limits, threads: this.threads, sections: this.sections, sectionsLoaded: this.sectionsLoaded, nextCursor: this.nextCursor, loading: this.loading, error: this.error, cwdPath: workspaceCwd(), activeThreadId: this.activeThreadId, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
+    if (this.view) this.view.title = t('ui.sessions_title');
+    void this.view?.webview.postMessage({ type: 'state', localization: localization(), providers: agentDescriptors(), connectedAgents: listedAgents(), usage: this.usage, threads: this.threads, sections: this.sections, sectionsLoaded: this.sectionsLoaded, nextCursor: this.nextCursor, loading: this.loading, error: this.error, cwdPath: workspaceCwd(), activeThreadId: this.activeThreadId, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
   }
-  updateLanguage(): void { this.postState(); }
+  private async refreshUsage(): Promise<void> {
+    if (this.usagePending || Date.now() - this.usageUpdated < 30000) return;
+    this.usagePending = true;
+    try {
+      await Promise.all(listedAgents().map(async agent => {
+        if (!agent.enabled) { delete this.usage[agent.id]; return; }
+        try {
+          this.usage[agent.id] = agent.id === 'codex'
+            ? codexUsage((await this.server?.request('account/rateLimits/read', {}, 12000))?.rateLimits)
+            : agent.id === 'claude' ? await readClaudeUsage(workspaceCwd(), vscode.workspace.getConfiguration('codexConversation').get<string>('claudeExecutable', '').trim() || path.join(vscode.extensions.getExtension('anthropic.claude-code')!.extensionPath, 'resources', 'native-binary', process.platform === 'win32' ? 'claude.exe' : 'claude'))
+            : agent.id.startsWith('api-') ? await readApiUsage(agent.id) : {};
+        } catch { this.usage[agent.id] = { unavailable: true }; }
+        this.postState();
+      }));
+      this.usageUpdated = Date.now();
+    } finally { this.usagePending = false; }
+  }
+  updateLanguage(): void { this.usageUpdated = 0; void this.refreshUsage(); this.postState(); }
   openSettings(): void { void this.view?.webview.postMessage({ type: 'openSettings' }); }
   markActive(threadId?: string): void { this.activeThreadId = threadId; this.postState(); }
+  async chooseResourceChat(): Promise<string | undefined> {
+    if (!this.threads.length) await this.refresh();
+    const choices = this.threads.map(thread => ({ label: thread.name || thread.preview || t('ui.new_session'), description: thread.cwd || '', detail: thread.id, id: thread.id }));
+    choices.sort((a, b) => Number(b.id === this.activeThreadId) - Number(a.id === this.activeThreadId));
+    if (!choices.length) { void vscode.window.showInformationMessage(t('ui.resources_no_chat')); return; }
+    return (await vscode.window.showQuickPick(choices, { title: t('ui.resources_choose_chat'), placeHolder: t('ui.resources_choose_chat_hint'), matchOnDescription: true }))?.id;
+  }
   private report(error: unknown): void { this.error = error instanceof Error ? error.message : String(error); this.postState(); }
 
   async refresh(loadMore = false): Promise<void> {
@@ -175,6 +228,7 @@ class SessionsView implements vscode.WebviewViewProvider {
       const requests = loadMore
         ? [request('thread/list', { limit: 100, sortKey: 'updated_at', currentAccountOnly: true, cursor: this.nextCursor })]
         : [request('account/read', {}), request('account/rateLimits/read', {}), request('threadSection/list', { limit: 100 }), request('thread/list', { limit: 100, sortKey: 'updated_at', currentAccountOnly: true })];
+      void this.refreshUsage();
       const results = await Promise.allSettled(requests);
       if (!loadMore && results[0].status === 'fulfilled') {
         const account = results[0].value.account;
@@ -182,6 +236,7 @@ class SessionsView implements vscode.WebviewViewProvider {
       }
       if (!loadMore && results[1].status === 'fulfilled') {
         const limits = results[1].value;
+        this.usage.codex = codexUsage(limits.rateLimits);
         this.limits = { ordinaryUsageAllowed: limits.ordinaryUsageAllowed, rateLimits: { primary: limits.rateLimits?.primary, secondary: limits.rateLimits?.secondary, planType: limits.rateLimits?.planType } };
       }
       if (!loadMore && results[2].status === 'fulfilled') {
@@ -204,6 +259,13 @@ class SessionsView implements vscode.WebviewViewProvider {
       let nativeClaude: Json[] = [];
       try { nativeClaude = await claudeSessions(); } catch (error) { this.error += '\nClaude: ' + String(error); }
       this.threads = [...this.threads.filter(thread => !thread.id.startsWith('shared:') && !thread.id.startsWith('claude:') && !linked.has('codex:' + thread.id)), ...nativeClaude.filter(thread => !linked.has(thread.id)), ...shared.filter(chat => !chat.archived).map(chat => ({ id: chat.id, name: chat.name, cwd: chat.cwd, updatedAt: chat.updatedAt, sectionId: chat.sectionId || null, provider: chat.provider, shared: true }))].sort((a, b) => b.updatedAt - a.updatedAt);
+      const pairs = await new NativeContext(contextRoot()).pairs();
+      for (const thread of this.threads) {
+        const bindings = shared.find(chat => chat.id === thread.id)?.bindings;
+        thread.contextLinked = pairs.some(pair => thread.id === pair.bindings.codex || thread.id === 'claude:' + pair.bindings.claude || (bindings?.codex?.id === pair.bindings.codex) || (bindings?.claude?.id === pair.bindings.claude));
+      }
+      const visibleCodex = new Set(this.threads.map(thread => thread.id));
+      this.threads = this.threads.filter(thread => !pairs.some(pair => thread.id === 'claude:' + pair.bindings.claude && visibleCodex.has(pair.bindings.codex)));
     } finally { this.loading = false; this.postState(); }
   }
 
@@ -303,7 +365,7 @@ class SessionsView implements vscode.WebviewViewProvider {
       if (typeof message.threadId === 'string' && message.threadId.startsWith('shared:') && ['renameThread', 'duplicateThread', 'deleteThread', 'exportThread', 'moveThread'].includes(message.type)) {
         await this.sharedAction(message); return;
       }
-      if (typeof message.threadId === 'string' && message.threadId.startsWith('claude:') && !['openThread', 'nativeHandoff'].includes(message.type)) {
+      if (typeof message.threadId === 'string' && message.threadId.startsWith('claude:') && !['openThread', 'nativeHandoff', 'openLinkedNative', 'unlinkNative'].includes(message.type)) {
         this.openThread(message.threadId, this.thread(message.threadId)?.name); return;
       }
       if (['createFolder', 'renameFolder', 'deleteFolder', 'moveThread', 'renameThread', 'duplicateThread', 'deleteThread', 'exportThread'].includes(message.type)) await this.connect();
@@ -315,6 +377,11 @@ class SessionsView implements vscode.WebviewViewProvider {
         } catch { this.report(new Error(t('ui.could_not_save_the_language_try_again'))); }
       }
       if (message.type === 'ready') this.postState();
+      if (['addAgent', 'removeAgent', 'agentDetail', 'configureAgent', 'setDisplayLanguage', 'toggleAgent', 'toggleModel', 'removeModel'].includes(message.type)) {
+        this.error = '';
+        await vscode.commands.executeCommand('codexConversation.manageAgent', message.type, message.agentId, message.enabled, message.modelId);
+        this.postState(); return;
+      }
       if (message.type === 'setReasoningMode' && (message.value === 'detailed' || message.value === 'compact')) {
         await this.context.globalState.update(reasoningModeKey, message.value);
         this.onReasoningModeChange(message.value);
@@ -323,15 +390,23 @@ class SessionsView implements vscode.WebviewViewProvider {
         await this.context.globalState.update(showAnswerDotsKey, message.value);
         this.onShowAnswerDotsChange(message.value);
       }
+      if (message.type === 'openLinkedNative' && selectableAgents().some(agent => agent.id === message.provider) && this.thread(message.threadId)) {
+        await vscode.commands.executeCommand('codexConversation.openLinkedNative', message.threadId, message.provider, this.thread(message.threadId)?.name || this.thread(message.threadId)?.preview, message.model);
+        await this.refresh(); return;
+      }
+      if (message.type === 'unlinkNative' && this.thread(message.threadId)) {
+        await vscode.commands.executeCommand('codexConversation.unlinkNative', message.threadId);
+        await this.refresh(); return;
+      }
       if (message.type === 'nativeHandoff' && nativeProvider(message.provider) && this.thread(message.threadId)) {
-        await vscode.commands.executeCommand('codexConversation.nativeHandoff', message.threadId, message.provider); return;
+        await vscode.commands.executeCommand('codexConversation.nativeHandoff', message.threadId, message.provider, this.thread(message.threadId)?.name || this.thread(message.threadId)?.preview); return;
       }
       if (message.type === 'new') this.newChat();
       if (message.type === 'openThread') {
         const thread = this.threads.find(item => item.id === message.threadId);
         if (thread) this.openThread(thread.id, thread.name || thread.preview);
       }
-      if (message.type === 'refresh') await this.refresh();
+      if (message.type === 'refresh') { this.usageUpdated = 0; await this.refresh(); }
       if (message.type === 'loadMore' && this.nextCursor) await this.refresh(true);
       if (message.type === 'createFolder') {
         const name = await this.folderName(t("ui.new_folder_name"));
@@ -498,7 +573,7 @@ class ChatPanel {
   private postState(): void {
     if (!this.initializing) this.rememberComposer();
     if (this.stateTimer) { clearTimeout(this.stateTimer); this.stateTimer = undefined; }
-    this.post({ type: 'state', nativeWindows: true, localization: localization(), messages: this.serializeMessages(), provider: this.provider, providers: agentDescriptors(), actions: this.actions, actionsLoading: this.actionsLoading, actionErrors: this.actionErrors, selectedActions: this.selectedActions.map(({id,label}) => ({id,label})), planning: this.planning, goal: this.pendingGoal || this.activeGoal, busy: this.busy || this.initializing, turnStartedAt: this.turnStartedAt, cwd: path.basename(this.activeCwd), connected: this.provider !== 'codex' ? (this.provider === 'claude' || adapters.has(this.provider)) : !!this.server, threadId: this.id, models: this.models, model: this.model, effort: this.effort, tokenUsage: this.tokenUsage, limits: this.limits, permissionMode: this.provider === 'claude' ? this.claudeMode : this.permissionMode, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
+    this.post({ type: 'state', nativeWindows: nativeProvider(this.provider), localization: localization(), messages: this.serializeMessages(), provider: this.provider, providers: agentDescriptors(), actions: this.actions, actionsLoading: this.actionsLoading, actionErrors: this.actionErrors, selectedActions: this.selectedActions.map(({id,label}) => ({id,label})), planning: this.planning, goal: this.pendingGoal || this.activeGoal, busy: this.busy || this.initializing, turnStartedAt: this.turnStartedAt, cwd: path.basename(this.activeCwd), connected: this.provider !== 'codex' ? (this.provider === 'claude' || adapters.has(this.provider)) : !!this.server, threadId: this.id, models: this.models, model: this.model, effort: this.effort, tokenUsage: this.tokenUsage, limits: this.limits, permissionMode: this.provider === 'claude' ? this.claudeMode : this.permissionMode, reasoningMode: reasoningMode(this.context), showAnswerDots: this.context.globalState.get<boolean>(showAnswerDotsKey, false) });
   }
   private scheduleState(): void {
     if (!this.stateTimer) this.stateTimer = setTimeout(() => { this.stateTimer = undefined; this.post({ type: 'messages', messages: this.serializeMessages() }); }, 32);
@@ -587,7 +662,7 @@ class ChatPanel {
       }
       this.restoreComposers();
       for (const message of this.messages) for (const image of message.images || []) void this.loadImagePreview(image.path);
-      if (this.provider !== 'codex') { if (!this.models.length) this.models = this.providerModels(); return; }
+      if (this.provider !== 'codex') { if (!this.models.length || this.provider.startsWith('api-')) this.models = this.providerModels(); return; }
       await this.connect();
       const [models, limits] = await Promise.allSettled([this.server!.request('model/list', {}), this.server!.request('account/rateLimits/read', {})]);
       if (models.status === 'fulfilled') {
@@ -666,7 +741,10 @@ class ChatPanel {
       if (message.type === 'chooseAgentAction') await this.chooseAgentAction(message.id);
       if (message.type === 'removeAgentAction' && !this.busy) { this.selectedActions = this.selectedActions.filter(action => action.id !== message.id); this.postState(); }
       if (message.type === 'clearGoal') await this.clearAgentGoal();
-      if (message.type === 'selectProvider') await this.selectProvider(message.provider);
+      if (message.type === 'selectProvider') {
+        if (this.provider.startsWith('api-') && nativeProvider(message.provider)) await vscode.commands.executeCommand('codexConversation.openLinkedNative', this.id, message.provider, this.panel.title);
+        else await this.selectProvider(message.provider);
+      }
       if (message.type === 'selectModel' && !this.busy && !this.initializing) {
         const selected = this.models.find(item => item.model === message.model);
         if (selected) { this.model = selected.model; this.effort = selected.efforts.includes(message.effort) ? message.effort : selected.defaultEffort; this.postState(); }
@@ -745,7 +823,7 @@ class ChatPanel {
     await this.attachFiles(paths, names, provider);
   }
 
-  private async attachFiles(paths: unknown[], names = new Map<string, string>(), provider = this.provider): Promise<void> {
+  async attachFiles(paths: unknown[], names = new Map<string, string>(), provider = this.provider): Promise<void> {
     const normalized = await attachmentPaths(paths.filter((file): file is string => typeof file === 'string'));
     const files = await Promise.all(normalized.map(async file => {
       const resolved = path.resolve(file);
@@ -937,11 +1015,20 @@ class ChatPanel {
     }
     this.postState();
   }
-  refreshAgents(): void { this.postState(); }
+  refreshAgents(): void { if (this.provider.startsWith('api-')) this.models = this.providerModels(); this.postState(); }
+  async useApiModel(provider: string, model: string): Promise<void> {
+    if (this.isBusy) throw new Error(t('ui.native_wait_turn'));
+    if (this.conversation) { const latest = await this.store.load(this.conversation.id); if (latest) { this.conversation = latest; this.messages = latest.messages; } }
+    if (this.provider !== provider) await this.selectProvider(provider);
+    this.models = this.providerModels();
+    if (!this.models.some(item => item.model === model)) throw new Error(t('ui.api_model_disabled'));
+    this.model = model; this.rememberComposer(); this.postState();
+  }
   private claudeModels(models: Json[]): Json[] {
     return models.map(m => ({ model: m.value, resolvedModel: m.resolvedModel, displayName: m.displayName, efforts: m.supportsEffort ? (m.supportedEffortLevels || []) : [] }));
   }
   private providerModels(): Json[] {
+    if (this.provider.startsWith('api-') && !adapters.has(this.provider)) return [];
     return adapters.get(this.provider)?.models?.map(model => ({ model: model.id, displayName: model.label, efforts: [] })) || [{ model: '', displayName: t('ui.agent_default'), efforts: [] }];
   }
   private async sendAdapter(prompt: string, files: Json[]): Promise<void> {
@@ -951,7 +1038,7 @@ class ChatPanel {
     let completed = false;
     try {
       for await (const event of adapter.run({
-        prompt, cwd: this.activeCwd, sessionId: this.conversation!.bindings[this.provider]?.id,
+        prompt, history: this.messages.slice(0, this.turnStartIndex), cwd: this.activeCwd, sessionId: this.conversation!.bindings[this.provider]?.id,
         model: this.model, files: files.map(file => ({ path: file.path, name: file.name, image: file.image })),
         signal: abort.signal, permissionMode: this.permissionMode,
         requestPermission: (tool, input) => this.claudePermission(tool, input, { signal: abort.signal }) as any
@@ -1121,11 +1208,11 @@ class ChatPanel {
       if (!this.messages.some(message => message.kind === 'user')) this.panel.title = this.title(text || files.map(file => file.name).join(', '));
       this.turnStartIndex = this.messages.length;
       this.turnStartedAt = Date.now() / 1000; this.turnId = crypto.randomUUID();
-      this.messages.push({ id: crypto.randomUUID(), kind: 'user', provider: this.provider, text: [text, ...(requestedGoal ? ['Goal: ' + requestedGoal] : []), ...this.selectedActions.map(action => '[' + action.label + ']'), ...files.filter(file => !file.image).map(file => file.path)].filter(Boolean).join('\n'), images: files.filter(file => file.image).map(file => ({ path: file.path, name: file.name })), timestamp: Date.now() / 1000 });
+      this.messages.push({ id: crypto.randomUUID(), kind: 'user', provider: this.provider, text: [text, ...(requestedGoal ? ['Goal: ' + requestedGoal] : []), ...this.selectedActions.map(action => '[' + action.label + ']'), ...files.filter(file => !file.image).map(file => file.path)].filter(Boolean).join('\n'), files: this.provider.startsWith('api-') ? files.map(file => ({ path: file.path, name: file.name, image: file.image })) : undefined, images: files.filter(file => file.image).map(file => ({ path: file.path, name: file.name })), timestamp: Date.now() / 1000 });
       await this.persistConversation(); this.postState(); this.onChanged(); accepted = true;
       if (this.disposed) throw new Error('Chat closed');
       if (this.provider === 'claude') { await this.sendClaude(claudePrompt(text, handoff), files); return; }
-      if (this.provider !== 'codex') { await this.sendAdapter(handoff + text, files); return; }
+      if (this.provider !== 'codex') { await this.sendAdapter(this.provider.startsWith('api-') ? text : handoff + text, files); return; }
       const input: Json[] = this.selectedActions.flatMap(action => action.input ? [action.input] : []);
       if (handoff || text) input.push({ type: 'text', text: handoff + text, text_elements: [] });
       for (const file of files) input.push(file.image ? { type: 'localImage', path: file.path } : { type: 'mention', name: file.name, path: file.path });
@@ -1210,12 +1297,15 @@ class ChatPanel {
 }
 
 export function activate(context: vscode.ExtensionContext): AgentChatApi {
+  initializeConnectedAgents(context.globalState);
+  initializeApiAgents(context);
   let sessions: SessionsView;
   const chats = new Set<ChatPanel>();
   const byThread = new Map<string, ChatPanel>();
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
     if (event.affectsConfiguration('codexConversation.language')) {
       sessions?.updateLanguage();
+      void synchronizeAgentLanguages().catch(reportOpenError);
       for (const chat of chats) chat.updateLanguage();
     }
   }));
@@ -1266,14 +1356,139 @@ export function activate(context: vscode.ExtensionContext): AgentChatApi {
       return { title: metadata.thread?.name || id, messages };
     } finally { server.dispose(); }
   };
-  const native = new NativeWindows(context, readNative);
+  const native = new NativeWindows(async id => {
+    const pair = (await new NativeContext(contextRoot()).pairs()).find(pair => pair.bindings.codex === id);
+    if (!pair) return;
+    const source = (await claudeSessions()).find(row => row.id === 'claude:' + pair.bindings.claude);
+    const title = source?.name || source?.preview || pair.title;
+    if (!title) return;
+    const server = new AppServer(workspaceCwd(), vscode.workspace.getConfiguration('codexConversation').get<string>('executable', 'codex'));
+    try {
+      await server.start();
+      await server.request('thread/name/set', { threadId: id, name: title }, 15000);
+    } finally { server.dispose(); }
+  });
+  const resolveNative = async (id: string): Promise<NativeSelection> => {
+    if (id.startsWith('claude:')) {
+      const row = (await claudeSessions()).find(row => row.id === id);
+      return { provider: 'claude', id: id.slice(7), title: row?.name || row?.preview || id, cwd: row?.cwd };
+    }
+    if (!id.startsWith('shared:')) return { provider: id.startsWith('claude:') ? 'claude' : 'codex', id: id.replace(/^claude:/, ''), title: id };
+    const chat = await store.load(id);
+    if (!chat) throw new Error(t('ui.context_no_native'));
+    const provider = nativeProvider(chat.provider) ? chat.provider : chat.bindings.codex ? 'codex' : 'claude';
+    if (!chat.bindings[provider]) throw new Error(t('ui.context_no_native'));
+    return { provider, id: chat.bindings[provider]!.id, title: chat.name, otherId: chat.bindings[provider === 'claude' ? 'codex' : 'claude']?.id };
+  };
+  const chooseNative = async (provider: 'codex' | 'claude', source: NativeSelection): Promise<NativeSelection | undefined> => {
+    if (provider === 'codex') {
+      const cwd = await availableCodexCwd(source.cwd || '', workspaceCwd(), os.homedir());
+      const server = new AppServer(cwd, vscode.workspace.getConfiguration('codexConversation').get<string>('executable', 'codex'));
+      try {
+        await server.start();
+        const id = await createCodexPeer(server, source.cwd || cwd, source.id, source.title, cwd);
+        return { provider, id, title: source.title, cwd, importedHistory: true };
+      } finally { server.dispose(); }
+    }
+    const pairs = await new NativeContext(contextRoot()).pairs();
+    const rows = await claudeSessions();
+    const choices = rows.filter(row => !pairs.some(pair => pair.bindings[provider] === row.id.replace(/^claude:/, '')))
+      .map(row => ({ label: row.name || row.preview || row.id, description: row.cwd || '', detail: row.id, id: row.id.replace(/^claude:/, '') }));
+    const create = { label: t('ui.context_create_native'), description: '', detail: '', id: '' };
+    const chosen = await vscode.window.showQuickPick([create, ...choices], { title: t('ui.context_pair_title', { agent: provider === 'claude' ? 'Claude Code' : 'Codex' }), placeHolder: t('ui.context_pair_hint'), matchOnDescription: true });
+    if (!chosen) return;
+    if (!chosen.id) { await native.open(provider); void vscode.window.showInformationMessage(t('ui.context_created_hint')); return; }
+    return { provider, id: chosen.id, title: chosen.label };
+  };
+  const linkedNative = new LinkedNative(context, native, resolveNative, chooseNative, readNative,
+    new NativeContext(contextRoot()), async pair => {
+      // Upgrade only the empty setup sessions created by 0.5.6. Never replace
+      // a Codex conversation containing user work, or an explicitly linked one.
+      const old = await readNative(pair.bindings.codex);
+      if (old.messages.length) return;
+      const server = new AppServer(workspaceCwd(), vscode.workspace.getConfiguration('codexConversation').get<string>('executable', 'codex'));
+      let legacy = false;
+      try {
+        await server.start();
+        const metadata = await server.request('thread/read', { threadId: pair.bindings.codex }, 15000);
+        if (typeof metadata.thread?.path === 'string') {
+          const contents = await readFile(metadata.thread.path, 'utf8');
+          legacy = contents.includes('Linked discussion. Previous messages from Claude are supplied as shared context before your next request. No response is requested by this setup message.');
+        }
+      } finally { server.dispose(); }
+      if (!legacy) return;
+      const source = await resolveNative('claude:' + pair.bindings.claude);
+      return (await chooseNative('codex', source))?.id;
+    });
+  const openApiChat = async (provider: string, sourceId?: string, title?: string, model?: string, column = vscode.ViewColumn.Active): Promise<void> => {
+    const connection = apiConnections().find(agent => agent.id === provider && agent.enabled);
+    if (!connection) throw new Error(t('ui.agent_unavailable'));
+    const selectedModel = model || connection.models.find(model => model.enabled)?.id;
+    if (!connection.models.some(model => model.id === selectedModel && model.enabled)) throw new Error(t('ui.api_model_disabled'));
+    const id = sourceId?.startsWith('shared:') ? sourceId : sourceId ? importedId('api-discussion', sourceId) : newConversation(workspaceCwd(), provider).id;
+    const existingPanel = byThread.get(id);
+    if (existingPanel?.isBusy) throw new Error(t('ui.native_wait_turn'));
+    const release = await store.lock(id);
+    try {
+      let chat = await store.load(id);
+      if (!chat) chat = newConversation(workspaceCwd(), provider, id);
+      if (sourceId && !sourceId.startsWith('shared:')) {
+        const transcript = await readNative(sourceId);
+        const source = await resolveNative(sourceId);
+        chat.cwd = source.cwd || chat.cwd;
+        chat.name = title || source.title || transcript.title;
+        for (const message of transcript.messages) if (!chat.messages.some(old => old.id === message.id && old.provider === message.provider)) chat.messages.push(message);
+        chat.bindings[source.provider] ||= { id: source.id, synced: 0 };
+      }
+      chat.name ||= title || t('ui.new_session'); chat.provider = provider;
+      await store.save(chat);
+      const saved = context.workspaceState.get<Record<string, unknown>>('composers:' + id, {});
+      await context.workspaceState.update('composers:' + id, { ...saved, [provider]: { model: selectedModel, permissionMode: 'ask', claudeMode: 'default', planning: false, selectedActions: [], models: [], actions: [] } });
+    } finally { await release(); }
+    if (existingPanel) { await existingPanel.useApiModel(provider, selectedModel!); existingPanel.reveal(); return; }
+    const panel = vscode.window.createWebviewPanel(viewType, title || t('ui.new_session'), column, { enableScripts: true, retainContextWhenHidden: true });
+    track(panel, id, title); await sessions.refresh();
+  };
+  const openingTabs = new OpeningTabs();
+  context.subscriptions.push(openingTabs);
+  context.subscriptions.push(vscode.commands.registerCommand('codexConversation.openLinkedNative', async (id: string, provider: string, title?: string, model?: string) => {
+    if (typeof id !== 'string' || !selectableAgents().some(agent => agent.id === provider)) return;
+    sessions.markActive(id);
+    await openingTabs.run(id + ':' + provider, title || t('ui.new_session'), async progress => {
+      await synchronizeAgentLanguages();
+      if (nativeProvider(provider)) return linkedNative.open(id, provider, { ...progress, update: (phase, resolvedTitle) => progress.update(phase, resolvedTitle === id ? title : resolvedTitle) });
+      if (provider.startsWith('api-')) { await openApiChat(provider, id, title, model, progress.column); return; }
+      const integration = integrationFor(provider);
+      if (!integration) throw new Error(t('ui.agent_unavailable'));
+      const transcript = await readNative(id);
+      progress.update('opening');
+      await integration.openConversation({ discussionId: id, title: title || transcript.title, cwd: workspaceCwd(), messages: transcript.messages.filter(message => message.kind === 'user' || (message.kind === 'assistant' && message.phase !== 'analysis')), language: language(), viewColumn: progress.column });
+    });
+  }));
+  context.subscriptions.push(vscode.commands.registerCommand('codexConversation.unlinkNative', async (id: string) => {
+    if (typeof id !== 'string') return;
+    try { await linkedNative.unlink(id); } catch (error) { reportOpenError(error); }
+  }));
+
   const newChat = (): void => {
-    void vscode.window.showQuickPick([{ label: 'Codex', provider: 'codex' }, { label: 'Claude Code', provider: 'claude' }], { placeHolder: t('ui.choose_agent') })
-      .then(choice => choice && nativeProvider(choice.provider) ? native.open(choice.provider) : undefined).then(undefined, reportOpenError);
+    const agents = selectableAgents();
+    if (!agents.length) { sessions.openSettings(); return; }
+    void vscode.window.showQuickPick(agents, { placeHolder: t('ui.choose_agent') }).then(async choice => {
+      if (!choice) return;
+      await synchronizeAgentLanguages();
+      if (nativeProvider(choice.id)) await native.open(choice.id);
+      else if (choice.id.startsWith('api-')) await openApiChat(choice.id);
+      else await integrationFor(choice.id)?.openConversation({ title: t('ui.new_session'), cwd: workspaceCwd(), messages: [], language: language(), viewColumn: vscode.window.tabGroups.activeTabGroup.viewColumn });
+    }).then(undefined, reportOpenError);
   };
   const openThread = (id: string, title?: string): void => {
     sessions.markActive(id);
-    if (!id.startsWith('shared:')) { void native.open(id.startsWith('claude:') ? 'claude' : 'codex', id.replace(/^claude:/, '')).catch(reportOpenError); return; }
+    if (!id.startsWith('shared:') && !selectableAgents().some(agent => agent.id === (id.startsWith('claude:') ? 'claude' : 'codex'))) { sessions.openSettings(); return; }
+    if (!id.startsWith('shared:')) {
+      const provider = id.startsWith('claude:') ? 'claude' : 'codex';
+      void openingTabs.run(id + ':' + provider, title || t('ui.new_session'), progress => native.open(provider, id.replace(/^claude:/, ''), () => progress.update('opening'), progress.column));
+      return;
+    }
     void store.load(id).then(chat => {
       const binding = chat?.bindings[chat.provider];
       if (chat && binding && nativeProvider(chat.provider)) return native.open(chat.provider, binding.id);
@@ -1286,7 +1501,7 @@ export function activate(context: vscode.ExtensionContext): AgentChatApi {
     try {
       id ||= await sessions.chooseSource(); if (!id) return;
       if (!nativeProvider(provider)) provider = (await vscode.window.showQuickPick([{ label: 'Codex', provider: 'codex' }, { label: 'Claude Code', provider: 'claude' }], { placeHolder: t('ui.choose_agent') }))?.provider;
-      if (nativeProvider(provider)) await native.handoff(id, provider);
+      if (nativeProvider(provider)) await linkedNative.open(id, provider);
     } catch (error) { reportOpenError(error); }
   }));
   sessions = new SessionsView(context, openThread, newChat,
@@ -1298,6 +1513,48 @@ export function activate(context: vscode.ExtensionContext): AgentChatApi {
   context.subscriptions.push(vscode.commands.registerCommand('codexConversation.newChat', newChat));
   context.subscriptions.push(vscode.commands.registerCommand('codexConversation.open', () => vscode.commands.executeCommand('codexConversation.view.focus')));
   context.subscriptions.push(vscode.commands.registerCommand('codexConversation.openSettings', () => sessions.openSettings()));
+  let managingAgent = false;
+  context.subscriptions.push(vscode.commands.registerCommand('codexConversation.manageAgent', async (action: string, id?: string, enabled?: boolean, modelId?: string) => {
+    if (managingAgent) return;
+    managingAgent = true;
+    try {
+      if (action === 'addAgent') await addConnectedAgent(() => configureApiConnection());
+      if (action === 'removeAgent' && typeof id === 'string') { if (id.startsWith('api-')) await removeApiConnection(id); else await setAgentConnected(id, false); }
+      if (action === 'agentDetail' && typeof id === 'string') { if (id.startsWith('api-')) await configureApiConnection(id); else await showAgentDetails(id); }
+      if (action === 'configureAgent' && typeof id === 'string') { if (id.startsWith('api-')) await configureApiConnection(id); else await configureAgent(id); }
+      if (['toggleAgent', 'toggleModel'].includes(action) && typeof id === 'string' && typeof enabled === 'boolean') {
+        if (id.startsWith('api-')) await updateApiConnection(id, enabled, action === 'toggleModel' ? modelId : undefined);
+        else if (action === 'toggleAgent') await setAgentEnabled(id, enabled);
+      }
+      if (action === 'removeModel' && id?.startsWith('api-') && typeof modelId === 'string') await removeApiModel(id, modelId);
+      if (action === 'setDisplayLanguage') await vscode.commands.executeCommand('workbench.action.configureLocale');
+    } finally { managingAgent = false; sessions.updateLanguage(); for (const chat of chats) chat.refreshAgents(); }
+  }));
+  context.subscriptions.push(vscode.extensions.onDidChange(() => { sessions.updateLanguage(); void synchronizeAgentLanguages().catch(reportOpenError); }));
+  void synchronizeAgentLanguages().catch(reportOpenError);
+  let importingResources = false;
+  context.subscriptions.push(vscode.commands.registerCommand('codexConversation.importResources', async () => {
+    if (importingResources) return;
+    importingResources = true;
+    try {
+      // Capture the current workspace before the native picker takes focus.
+      const root = workspaceCwd();
+      const selected = isWindowsDesktop() ? await pickWindowsFiles(root)
+        : (await vscode.window.showOpenDialog({ canSelectMany: true, canSelectFiles: true, canSelectFolders: false, openLabel: t('ui.add_files') }))?.map(uri => uri.fsPath) || [];
+      if (!selected.length) return;
+      const directory = await prepareResources(root);
+      const result = { directory, ...await copyResources(directory, [...new Set(selected)]) };
+      let imagesCopied = false;
+      const images = result.files.filter(file => !!imageMime(file));
+      if (images.length && isWindowsDesktop()) {
+        try { await copyWindowsFiles(images); imagesCopied = true; }
+        catch (error) { void vscode.window.showWarningMessage(t('ui.resources_clipboard_failed', { path: result.directory, error: error instanceof Error ? error.message : String(error) })); }
+      }
+      if (result.files.length) void vscode.window.showInformationMessage(t(imagesCopied ? 'ui.resources_staged_images' : 'ui.resources_staged', { count: String(result.files.length), path: result.directory }), t('ui.resources_copy_path')).then(action => { if (action) return vscode.env.clipboard.writeText(result.directory); });
+      if (result.errors.length) void vscode.window.showErrorMessage(t('ui.resources_errors', { errors: result.errors.join('\n') }));
+    } catch (error) { reportOpenError(error); }
+    finally { importingResources = false; }
+  }));
   context.subscriptions.push(vscode.commands.registerCommand('codexConversation.addFiles', async () => {
     const chat = [...chats].find(item => item.panel.active);
     if (!chat) { reportOpenError(new Error(t("ui.open_a_codex_conversation_chat_tab"))); return; }
@@ -1310,5 +1567,5 @@ export function activate(context: vscode.ExtensionContext): AgentChatApi {
         ['ask', 'approve', 'full'].includes(state?.permissionMode) ? state?.permissionMode : undefined);
     }
   }));
-  return { version: 1, registerAgent: adapter => registerAgent(adapter, () => { sessions.updateLanguage(); for (const chat of chats) chat.refreshAgents(); }) };
+  return { version: 1, registerNativeAgent: integration => registerNativeAgent(integration, () => { sessions.updateLanguage(); }), registerAgent: adapter => registerAgent(adapter, () => { sessions.updateLanguage(); for (const chat of chats) chat.refreshAgents(); }) };
 }

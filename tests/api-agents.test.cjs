@@ -1,0 +1,36 @@
+const {it}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const http=require('node:http');
+const {createRequire}=require('node:module');
+const root=path.join(__dirname,'..');
+function fixture(vscode={}) {
+ const exports={}; const req=createRequire(path.join(root,'dist/apiAgents.js'));
+ vm.runInNewContext(fs.readFileSync(path.join(root,'dist/apiAgents.js'),'utf8'),{exports,Buffer,TextDecoder,AbortSignal,URL,fetch,require:n=>n==='vscode'?vscode:n==='./i18n'?{t:(k,v)=>k+JSON.stringify(v||{})}:req(n)});return exports;
+}
+it('sends full visible history to the selected API model and enforces disabled models before network access',async()=>{
+ let calls=[];let status=200;
+ const server=http.createServer(async(req,res)=>{let raw='';for await(const chunk of req)raw+=chunk;calls.push({url:req.url,headers:req.headers,body:JSON.parse(raw)});res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(status===200?{choices:[{message:{content:'API reply'},finish_reason:'stop'}]}:{error:'SECRET SERVER DETAIL'}));});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try {
+  const api=fixture();let active={id:'api-test',label:'Local',baseUrl:`http://127.0.0.1:${server.address().port}/v1`,enabled:true,models:[{id:'one',label:'One',enabled:true},{id:'two',label:'Two',enabled:false}]};
+  const adapter=api.createApiAdapter(active,async()=>'test-secret',()=>active);
+  const request={prompt:'Continue',model:'one',history:[{kind:'user',text:'Question'},{kind:'assistant',phase:'final_answer',text:'Claude answer'},{kind:'assistant',phase:'analysis',text:'Do not share'}],files:[],signal:new AbortController().signal};
+  const events=[];for await(const event of adapter.run(request))events.push(event);
+  assert.equal(events.at(-1).type,'done');assert.equal(events[0].message.text,'API reply');assert.equal(calls[0].url,'/v1/chat/completions');assert.equal(calls[0].headers.authorization,'Bearer test-secret');assert.equal(calls[0].body.model,'one');assert.equal(calls[0].body.messages.length,3);assert.equal(calls[0].body.messages[1].content[0].text,'Claude answer');assert.doesNotMatch(JSON.stringify(calls[0].body),/Do not share/);
+  await assert.rejects(async()=>{for await(const event of adapter.run({...request,model:'two'})){}},/api_model_disabled/);assert.equal(calls.length,1);
+  active={...active,enabled:false};await assert.rejects(async()=>{for await(const event of adapter.run(request)){}},/api_model_disabled/);assert.equal(calls.length,1);
+  active={...active,enabled:true};status=401;await assert.rejects(async()=>{for await(const event of adapter.run(request)){}},error=>error.message.includes('401')&&!error.message.includes('SECRET'));
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+it('saves API keys separately, preserves disabled models on edit, and cancellation changes nothing',async()=>{
+ const values=new Map(),secrets=new Map();let inputs=['Local','http://localhost:11434/v1','secret','one, two, one'];
+ const vscode={window:{showInputBox:async()=>inputs.shift(),showQuickPick:async()=>({value:'manual'})}};
+ const api=fixture(vscode);api.initializeApiAgents({globalState:{get:(k,d)=>values.get(k)??d,update:async(k,v)=>values.set(k,v)},secrets:{get:async k=>secrets.get(k),store:async(k,v)=>secrets.set(k,v),delete:async k=>secrets.delete(k)}});
+ await api.configureApiConnection();const connection=api.apiConnections()[0];assert.equal(connection.models.length,2);assert.doesNotMatch(JSON.stringify([...values.values()]),/secret/);assert.equal(secrets.size,1);
+ await api.updateApiConnection(connection.id,false,'two');inputs=['Renamed',connection.baseUrl,'','one,two'];await api.configureApiConnection(connection.id);assert.equal(api.apiConnections()[0].models[1].enabled,false);assert.equal([...secrets.values()][0],'secret');
+ inputs=[undefined];await api.configureApiConnection();assert.equal(api.apiConnections().length,1);
+ await api.removeApiConnection(connection.id);assert.equal(api.apiConnections().length,0);assert.equal(secrets.size,0);
+});

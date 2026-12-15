@@ -44,7 +44,7 @@ async function fixture({liveCodex=false,writerConflict=false,continueSeparate=fa
  const context={extensionUri:{fsPath:root},globalStorageUri:{fsPath:directory},globalState:{get:(_k,d)=>d},workspaceState:{get:(k,d)=>workspaceValues.get(k)||d,update:async(k,v)=>{workspaceValues.set(k,JSON.parse(JSON.stringify(v)));}}};
  const vscode={window:{showWarningMessage:async(...args)=>{requests.push({warning:args[0]});return continueSeparate?args[2]:undefined;}},workspace:{workspaceFolders:[{uri:{fsPath:directory}}],getConfiguration:()=>({get:(_k,d)=>d})},extensions:{getExtension:()=>undefined},env:{language:'en'},Uri:{joinPath:(u,...p)=>({fsPath:path.join(u.fsPath,...p)})}};
  const exports={};
- vm.runInNewContext(fs.readFileSync(path.join(root,'dist/extension.js'),'utf8').replaceAll('new AppServer(', liveCodex?'new AppServer(':'new TestServer(')+'\nexports.ChatPanel=ChatPanel;', {exports,TestServer,Buffer,process,setTimeout,clearTimeout,setInterval,clearInterval,AbortController,require:n=>n==='./nativeWindows'?{NativeWindows:class{},nativeProvider:v=>v==='codex'||v==='claude'}:n==='vscode'?vscode:n==='./i18n'?{t:(k,args)=>k+(args?JSON.stringify(args):''),localization:()=>({language:'en'})}:n==='./claude'?{...localRequire(n),claudeSdk:async()=>sdk}:n==='./windows'?{attachmentPaths:async paths=>paths}:localRequire(n)});
+ vm.runInNewContext(fs.readFileSync(path.join(root,'dist/extension.js'),'utf8').replaceAll('new AppServer(', liveCodex?'new AppServer(':'new TestServer(')+'\nexports.ChatPanel=ChatPanel;', {exports,TestServer,Buffer,process,setTimeout,clearTimeout,setInterval,clearInterval,AbortController,require:n=>n==='./apiAgents'?{apiConnections:()=>[]}:n==='./connectedAgents'?{connectedAgents:()=>[]}:n==='./openingTabs'?{OpeningTabs:class{}}:n==='./linkedNative'?{LinkedNative:class{},contextRoot:()=>path.join(directory,'native-context')}:n==='./nativeWindows'?{NativeWindows:class{},nativeProvider:v=>v==='codex'||v==='claude'}:n==='vscode'?vscode:n==='./i18n'?{t:(k,args)=>k+(args?JSON.stringify(args):''),localization:()=>({language:'en'})}:n==='./claude'?{...localRequire(n),claudeSdk:async()=>sdk}:n==='./windows'?{attachmentPaths:async paths=>paths}:localRequire(n)});
  const panels=[];
  const create=(id)=>{
   const panel={title:'New chat',visible:true,webview:{asWebviewUri:u=>u.fsPath,cspSource:'self',postMessage:m=>{posted.push(JSON.parse(JSON.stringify(m)));return Promise.resolve(true);},onDidReceiveMessage(){}},onDidDispose(){},onDidChangeViewState(){},reveal(){}};
@@ -266,4 +266,16 @@ it('switches complete provider controls without leaking permissions or losing st
    assert.equal(last.options.permissionMode,mode);assert.equal(last.options.allowDangerouslySkipPermissions,mode==='bypassPermissions');
   }
  }finally{await f.cleanup();}
+});
+it('opens an API composer and preserves shared history when the connection is removed',async()=>{
+ const {registerAgent}=localRequire('./agents');const received=[];
+ const registration=registerAgent({id:'api-test',label:'Test API',models:[{id:'one',label:'One'}],async *run(request){received.push(request);yield {type:'message',message:{id:'api-answer',kind:'assistant',text:'API answer'}};yield {type:'done'};}});
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);await chat.send('Original question');await wait(()=>!chat.busy);
+  await chat.selectProvider('api-test');await chat.useApiModel('api-test','one');
+  assert.equal(f.posted.filter(m=>m.type==='state').at(-1).nativeWindows,false);
+  await chat.send('Compare');await wait(()=>!chat.busy);
+  assert.equal(received[0].model,'one');assert.equal(received[0].prompt,'Compare');assert.ok(received[0].history.some(m=>m.text==='Original question'));assert.ok(received[0].history.some(m=>m.text.startsWith('Codex reply')));
+  registration.dispose();const restored=f.create(chat.id);await wait(()=>!restored.initializing);assert.ok(restored.messages.some(m=>m.text==='API answer'));await assert.rejects(restored.send('Blocked'),/Agent adapter unavailable/);await wait(()=>!restored.busy);assert.equal(received.length,1);
+ }finally{registration.dispose();await f.cleanup();}
 });

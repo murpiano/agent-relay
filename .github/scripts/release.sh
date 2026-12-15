@@ -139,7 +139,7 @@ if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; the
   echo "$tag already exists. Nothing to do."
   exit 0
 fi
-npm version "$next" --no-git-tag-version --ignore-scripts
+npm version "$next" --allow-same-version --no-git-tag-version --ignore-scripts
 npm run package
 sha256sum "codex-claude-ui-$next.vsix" > SHA256SUMS.txt
 gh release create "$tag" "codex-claude-ui-$next.vsix" SHA256SUMS.txt --target "$sha" --title "$tag" --notes-file "$notes"

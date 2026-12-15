@@ -17,3 +17,8 @@ resources/murpiano-signature.gif
 tests/**
 premium-audit.json
 node_modules/@anthropic-ai/claude-agent-sdk-*/**
+
+.AGENT_RELAY/**
+.AGENT_RESOURCES/**
+
+DESIGN.md

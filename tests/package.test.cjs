@@ -20,7 +20,9 @@ it('uses a transparent vector for the activity bar mask', () => {
   for (const container of manifest.contributes.viewsContainers.activitybar) {
     assert.equal(path.extname(container.icon), '.svg');
     const svg = fs.readFileSync(path.join(__dirname, '..', container.icon), 'utf8');
-    assert.match(svg, /viewBox="0 0 24 24"/);
-    assert.doesNotMatch(svg, /<(?:rect|image)\b/, 'No opaque background or embedded bitmap');
+    assert.match(svg, /viewBox="0 0 [1-9]\d* [1-9]\d*"/);
+    assert.doesNotMatch(svg, /<image\b/, 'No embedded bitmap');
+    const visible = svg.replace(/<defs>[\s\S]*?<\/defs>/g, '');
+    for (const rect of visible.matchAll(/<rect\b[^>]*>/g)) assert.match(rect[0], /mask="url\(#.+\)"/, 'Background rectangle must be masked');
   }
 });

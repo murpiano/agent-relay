@@ -1,9 +1,11 @@
+import type { NativeAgentIntegration } from './connectedAgents';
 import type { AgentAction } from './agentActions';
 import type { ChatMessage } from './conversations';
 
 /** Public API v1. Adapters run in the same VS Code extension host. */
 export interface AgentRequest {
   prompt: string;
+  history?: ChatMessage[];
   cwd: string;
   sessionId?: string;
   model?: string;
@@ -28,6 +30,7 @@ export interface AgentAdapter {
 }
 export interface AgentChatApi {
   readonly version: 1;
+  registerNativeAgent(integration: NativeAgentIntegration): { dispose(): void };
   registerAgent(adapter: AgentAdapter): { dispose(): void };
 }
 export const adapters = new Map<string, AgentAdapter>();
