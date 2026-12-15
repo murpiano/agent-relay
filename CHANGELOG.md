@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- Introduce AgentRelay branding while preserving the installed extension ID.
+- Open native conversations from the row picker and share finished text through trusted hooks.
+- Connect OpenAI-compatible models and manage enabled agents and models.
+- Stage selected files in the workspace .AGENT_RELAY folder, with Windows image paste.
+- Show multi-agent usage and native account details.
+- Keep the sidebar title in the selected interface language.
+- Refresh the screenshots, installation guide and feature documentation.
+
 ## 0.3.0
 
 - Rename the display name to Agent Chat; keep the extension ID and settings.

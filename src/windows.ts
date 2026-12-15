@@ -36,40 +36,70 @@ export async function pickWindowsFiles(initialDirectory: string): Promise<string
   const windowsDirectory = await toWindowsPath(initialDirectory);
   const script = `
 Add-Type -AssemblyName System.Windows.Forms
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 Add-Type -TypeDefinition @'
 using System;
+using System.Diagnostics;
+using System.Text;
 using System.Runtime.InteropServices;
-public static class CodexWindow {
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+using System.Windows.Forms;
+public sealed class AgentRelayPickerOwner : IWin32Window {
+  [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  private delegate bool EnumWindow(IntPtr window, IntPtr parameter);
+  [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] private static extern bool EnumThreadWindows(uint thread, EnumWindow callback, IntPtr parameter);
+  [DllImport("user32.dll")] private static extern int GetClassName(IntPtr window, StringBuilder name, int count);
+  [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+  [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+  public IntPtr Handle { get; private set; }
+  public AgentRelayPickerOwner() {
+    var window = GetForegroundWindow();
+    uint process; GetWindowThreadProcessId(window, out process);
+    try { if (Process.GetProcessById((int)process).ProcessName.StartsWith("Code", StringComparison.OrdinalIgnoreCase)) Handle = window; }
+    catch (ArgumentException) { }
+  }
+  public static Timer KeepPickerVisible() {
+    var timer = new Timer { Interval = 100 };
+    timer.Tick += (sender, args) => EnumThreadWindows(GetCurrentThreadId(), (window, parameter) => {
+      var name = new StringBuilder(64); GetClassName(window, name, name.Capacity);
+      if (name.ToString() != "#32770" || !IsWindowVisible(window)) return true;
+      // WSL-launched processes may be denied foreground activation. Topmost
+      // still makes this picker visible; touch only our own modal dialog.
+      SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, 0x0043);
+      SetForegroundWindow(window); timer.Stop(); return false;
+    }, IntPtr.Zero);
+    timer.Start(); return timer;
+  }
 }
-'@
-$screen = [System.Windows.Forms.Screen]::FromHandle([CodexWindow]::GetForegroundWindow())
-$bounds = $screen.WorkingArea
-$owner = New-Object System.Windows.Forms.Form
-$owner.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
-$left = $bounds.Left + [int](($bounds.Width - 600) / 2)
-$top = $bounds.Top + [int](($bounds.Height - 400) / 2)
-$owner.SetBounds($left, $top, 600, 400)
-$owner.ShowInTaskbar = $false
-$owner.TopMost = $true
-$owner.Opacity = 0
+'@ -ReferencedAssemblies System.Windows.Forms
+# Own the dialog with the actual originating editor, never an invisible Form.
+$owner = New-Object AgentRelayPickerOwner
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $dialog = New-Object System.Windows.Forms.OpenFileDialog
 $dialog.Title = '${t('ui.add_files').replace(/'/g, "''")}'
 $dialog.Filter = 'All files (*.*)|*.*'
 $dialog.Multiselect = $true
 $dialog.CheckFileExists = $true
 $dialog.RestoreDirectory = $true
-$dialog.InitialDirectory = '${windowsDirectory.replace(/'/g, "''")}'
+$initialDirectory = '${windowsDirectory.replace(/'/g, "''")}'
+# Windows Shell can block before displaying a dialog while resolving a WSL UNC.
+# Start on the local Windows disk; users can still navigate to WSL explicitly.
+if ($initialDirectory -like '*wsl.localhost*' -or $initialDirectory -like '*wsl$*') {
+  $initialDirectory = [Environment]::GetFolderPath('UserProfile')
+  $downloads = Join-Path $initialDirectory 'Downloads'
+  if (Test-Path -LiteralPath $downloads -PathType Container) { $initialDirectory = $downloads }
+}
+$dialog.InitialDirectory = $initialDirectory
+$visibilityTimer = [AgentRelayPickerOwner]::KeepPickerVisible()
 try {
-  $owner.Show()
-  $result = $dialog.ShowDialog($owner)
+  $result = if ($owner.Handle -ne [IntPtr]::Zero) { $dialog.ShowDialog($owner) } else { $dialog.ShowDialog() }
   [string[]]$files = @()
   if ($result -eq [System.Windows.Forms.DialogResult]::OK) { $files = $dialog.FileNames }
   [Console]::WriteLine((ConvertTo-Json -InputObject $files -Compress))
 } finally {
+  $visibilityTimer.Dispose()
   $dialog.Dispose()
-  $owner.Dispose()
 }`;
   return toHostPaths(JSON.parse(await powerShell(script)));
 }
@@ -93,4 +123,29 @@ export async function attachmentPaths(paths: string[]): Promise<string[]> {
     if (/^[a-z]:[\\/]/i.test(normalized) || normalized.startsWith('\\\\')) return (await toHostPaths([normalized]))[0];
     return file;
   }));
+}
+
+/** Explorer-compatible file clipboard. No text fallback and no file copies. */
+export async function copyWindowsFiles(files: string[]): Promise<void> {
+  if (!files.length) return;
+  const paths = await Promise.all([...new Set(files)].map(toWindowsPath));
+  const payload = Buffer.from(JSON.stringify(paths), 'utf8').toString('base64');
+  await powerShell(`
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+$paths = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')))
+$list = New-Object System.Collections.Specialized.StringCollection
+foreach ($file in $paths) {
+  if (-not [IO.File]::Exists($file)) { throw "Selected file is no longer available: $file" }
+  [void]$list.Add($file)
+}
+$data = New-Object System.Windows.Forms.DataObject
+$data.SetFileDropList($list)
+[System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 10, 100)
+$actual = [System.Windows.Forms.Clipboard]::GetFileDropList()
+if ($actual.Count -ne $list.Count) { throw 'File clipboard verification failed.' }
+for ($i = 0; $i -lt $list.Count; $i++) {
+  if ($actual[$i] -cne $list[$i]) { throw 'File clipboard changed during copying.' }
+}
+`);
 }

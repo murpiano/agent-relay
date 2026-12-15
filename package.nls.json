@@ -1,12 +1,13 @@
 {
   "language.auto": "Follow VS Code",
-  "language.description": "Interface language for Agent Chat. Changes apply immediately to open chats.",
+  "language.description": "Interface language for AgentRelay. Changes apply immediately to open chats.",
   "executable.description": "Path to the Codex CLI executable",
-  "command.open": "Agent Chat: Open sessions",
-  "command.new": "Agent Chat: New chat",
-  "command.settings": "Agent Chat: Settings",
-  "command.files": "Agent Chat: Add files",
+  "command.open": "AgentRelay: Open sessions",
+  "command.new": "AgentRelay: New chat",
+  "command.settings": "AgentRelay: Settings",
+  "command.files": "AgentRelay: Add files",
   "view.sessions": "Sessions",
   "claudeExecutable.description": "Path to Claude Code. When empty, use the installed Claude Code extension executable or claude from PATH.",
-  "command.nativeHandoff": "Agent Chat: Continue with Another Agent"
+  "command.nativeHandoff": "AgentRelay: Continue with Another Agent",
+  "command.importResources": "AgentRelay: Add files to chat"
 }

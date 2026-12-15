@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <defs>
+    <mask id="symbol">
+      <rect width="1000" height="1000" fill="black"/>
+      <g fill="white" stroke="white" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+        <path fill="none" d="M500 500V140 M500 365 420 285 M500 365 580 285 M415 500V440Q415 420 390 395L325 330Q305 310 305 285V190 M305 335H150 M350 500V470Q350 425 310 425H255Q240 425 225 440L150 510 M580 500V440Q580 420 605 395L670 330Q695 310 695 285V190 M695 335H850 M650 500V470Q650 425 690 425H745Q760 425 775 440L850 510 M280 665H200 M720 665H800"/>
+        <g stroke="none"><circle cx="500" cy="140" r="52"/><circle cx="305" cy="190" r="52"/><circle cx="695" cy="190" r="52"/><circle cx="420" cy="285" r="33"/><circle cx="580" cy="285" r="33"/><circle cx="150" cy="335" r="52"/><circle cx="850" cy="335" r="52"/><circle cx="150" cy="510" r="52"/><circle cx="850" cy="510" r="52"/><circle cx="200" cy="665" r="33"/><circle cx="800" cy="665" r="33"/>
+        <rect x="275" y="500" width="450" height="325" rx="65"/><path d="M365 795V895Q365 920 385 902L485 810Z"/></g>
+      </g>
+      <path d="m445 590-65 70 65 70m110-140 65 70-65 70" fill="none" stroke="black" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <rect width="1000" height="1000" fill="white" mask="url(#symbol)"/>
+</svg>

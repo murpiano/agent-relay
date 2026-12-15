@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
 export type Provider = string;
-export type ChatMessage = { id: string; kind: 'user' | 'assistant' | 'tool' | 'divider'; text: string; provider?: Provider; images?: { path: string; name: string }[]; phase?: string; title?: string; status?: string; timestamp?: number; durationMs?: number };
+export type ChatMessage = { id: string; kind: 'user' | 'assistant' | 'tool' | 'divider'; text: string; provider?: Provider; images?: { path: string; name: string }[]; files?: { path: string; name: string; image?: boolean }[]; phase?: string; title?: string; status?: string; timestamp?: number; durationMs?: number };
 export type Conversation = { version: 1; id: string; name: string; cwd: string; provider: Provider; messages: ChatMessage[]; bindings: Partial<Record<Provider, { id: string; synced: number }>>; updatedAt: number; sectionId?: string | null; archived?: boolean };
 export const importedId = (provider: Provider, id: string) => 'shared:' + createHash('sha256').update(provider + ':' + id).digest('hex').slice(0, 32);
 export function newConversation(cwd: string, provider: Provider = 'codex', id = 'shared:' + randomUUID()): Conversation {

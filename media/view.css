@@ -223,6 +223,8 @@ body.sidebar #app { min-height: 100%; }
 @media (max-width: 480px) { .controls { gap: 3px; }.statusChip { padding: 3px 6px; }.statusChip span { display: none; }.modelChip { max-width: 80px; }.permissionButton { max-width: 88px; }.permissionButton svg:first-child { display: none; }.controlIcon { width: 26px; }.fileChip.imageChip { width: 112px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }.toolRun.running .toolRunDot, .activityRow.running .activityDot { animation: none; }.activityRow.running .progressCopy, .toolRun.running .progressCopy, .thinkingCompact .progressCopy { animation: none; background: none; color: var(--activeText); -webkit-text-fill-color: currentColor; } }
 
+.imageLoading { color: var(--muted); font-size: 11px; }
+
 /* Provider composers share existing tokens and controls. */
 .composerHeader { display: flex; justify-content: flex-end; padding: 0 4px 4px; }
 .claudeComposer { border-radius: 12px; }
@@ -234,3 +236,36 @@ body.sidebar #app { min-height: 100%; }
 .actionDescription { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
 .agentActionSearch { width: 100%; margin: 0 0 4px; }
 .composer.dropTarget { outline: 2px solid var(--vscode-focusBorder, #5686a9); outline-offset: 2px; }
+
+/* Native provider actions share the sidebar toolbar button geometry. */
+.threadAgents { display: flex; align-items: center; flex: 0 0 24px; }
+.threadItem { display: flex; align-items: center; }
+.threadItem > .threadRow { flex: 1; }
+.threadAgent { padding: 4px; }
+.threadAgent img { display: block; width: 16px; height: 16px; }
+.threadAgent:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.threadAgent .agentRelayLogo { object-fit: contain; }
+
+/* Agent picker reuses the session menu and native theme. */
+.sidebar .agentMenu { position: fixed; right: auto; }
+.sidebar .agentMenu .agentChoice { display: flex; align-items: center; gap: 7px; color: var(--text); }
+.agentChoice img { width: 16px; height: 16px; flex: none; }
+.connectedAgent { display: flex; align-items: center; gap: 7px; }
+.agentName { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agentHelp { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.connectedAgent + .reasoningButton { margin-top: 12px; }
+
+.agentModelList { max-height: 220px; overflow: auto; margin-top: 7px; border: 1px solid var(--line); border-radius: 4px; }
+.agentModelList .reasoningChoice { justify-content: flex-start; gap: 7px; }
+.connectedAgent + .reasoningButton { margin-top: 7px; }
+
+.agentChoice span { min-width: 0; overflow-wrap: anywhere; }
+.agentModelList .connectedAgent > label { min-width: 0; flex: 1; }
+
+.agentUsageTable { width:calc(100% - 24px); margin:9px 12px 0; border-collapse:collapse; table-layout:fixed; font-size:12px; }
+.agentUsageTable th,.agentUsageTable td { padding:4px 0; text-align:right; font-weight:400; }
+.agentUsageTable th:first-child { width:52%; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.agentUsageTable thead { color:var(--muted); }
+.agentUsageTable td { font-variant-numeric:tabular-nums; }
+.usageCaption { margin:4px 12px 9px; color:var(--muted); font-size:11px; }
+.connectedAgent .agentDetail { width:auto; margin:0; flex-shrink:0; padding:4px; }

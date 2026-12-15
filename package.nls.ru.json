@@ -1,12 +1,13 @@
 {
   "language.auto": "Как в VS Code",
-  "language.description": "Язык интерфейса Agent Chat. Применяется сразу к открытым чатам.",
+  "language.description": "Язык интерфейса AgentRelay. Применяется сразу к открытым чатам.",
   "executable.description": "Путь к исполняемому файлу Codex CLI",
-  "command.open": "Agent Chat: Открыть сеансы",
-  "command.new": "Agent Chat: Новый чат",
-  "command.settings": "Agent Chat: Настройки",
-  "command.files": "Agent Chat: Добавить файлы",
+  "command.open": "AgentRelay: Открыть сеансы",
+  "command.new": "AgentRelay: Новый чат",
+  "command.settings": "AgentRelay: Настройки",
+  "command.files": "AgentRelay: Добавить файлы",
   "view.sessions": "Сеансы",
   "claudeExecutable.description": "Путь к Claude Code. Если не задан, используется исполняемый файл расширения Claude Code или claude из PATH.",
-  "command.nativeHandoff": "Agent Chat: Продолжить у другого агента"
+  "command.nativeHandoff": "AgentRelay: Продолжить у другого агента",
+  "command.importResources": "AgentRelay: Добавить файлы в чат"
 }
