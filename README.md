@@ -12,36 +12,31 @@ AgentRelay brings coding conversations together in one sidebar in desktop VS Cod
 
 [Download](https://github.com/murpiano/agentrelay/releases/tag/v0.6.0)
 
-[Features](#what-you-can-do)&emsp;[Install](#install)&emsp;[Configuration](#configuration)&emsp;[Limitations](#rough-edges)
+[What you can do](#what-you-can-do)&emsp;[Install](#install)&emsp;[Requirements](#requirements)&emsp;[Rough edges](#rough-edges)
 
 ## What you can do
 
-- Browse and search Codex, Claude Code and saved API conversations in one sidebar; filter by workspace and organize supported chats into folders.
-- Click the AgentRelay logo beside a chat to choose an agent. Native Codex and Claude Code open in editor tabs with their original composers and controls.
-- Link Codex and Claude Code sessions so finished text answers become context for the other agent's next question, after enabling the shared-context hooks.
-- Connect OpenRouter, Ollama and other OpenAI-compatible endpoints. Enable or disable connections and individual API models without deleting chats.
-- Press **Ctrl+Shift+F** or the header **+** to choose files. AgentRelay copies them into **`.AGENT_RELAY`** in the current workspace and excludes that folder from Git. Attach them using the agent's own file picker; selected images can also be pasted on Windows/WSL.
-- See remaining **5h / 7d** allowances and supported provider budgets. Open native account settings with **Detail**. Choose English or Russian for AgentRelay.
+Browse and search Codex, Claude Code and saved API conversations in one sidebar, filter by workspace, and organize supported chats into folders. Click the AgentRelay logo beside a chat to choose an agent; native Codex and Claude Code open in editor tabs with their original controls. Link their sessions to share finished text answers before the next prompt, or connect an OpenAI-compatible endpoint such as OpenRouter or Ollama. Press **Ctrl+Shift+F** or the header **+** to stage files in the current workspace for the agent's own picker. Check remaining allowances, open native account settings with **Detail**, and choose English or Russian for AgentRelay.
 
 ## How it works
 
 ### Native conversations and shared context
 
-AgentRelay reads local conversation history and opens the selected session in its native extension. Switching to the other native agent creates or opens a linked session. The original conversation remains available.
+`src/extension.ts` reads local conversation history and opens the selected session in its native extension. Switching to the other native agent creates or opens a linked session. The original conversation remains available.
 
-Shared context requires hooks in Codex and Claude Code. Review the hook notice, approve the Codex commands through **/hooks** when requested, and reopen the paired sessions. Finished text exchanges are supplied before the next prompt. An answer still being generated is not yet shared. The two tabs keep their own visible messages, tools, files, permissions and private memory; they are not identical copies of one transcript.
+Shared context uses hooks managed by `src/contextSetup.ts` and the session links in `src/nativeContext.ts`. Review the hook notice, approve the Codex commands through **/hooks** when requested, and reopen the paired sessions. Finished text exchanges are supplied before the next prompt. An answer still being generated is not yet shared. The two tabs keep their own visible messages, tools, files, permissions and private memory; they are not identical copies of one transcript.
 
 ### Files and connections
 
-Files added through AgentRelay go to **`.AGENT_RELAY` in the current workspace**, not a chat-specific cloud store. Originals are preserved; conflicting filenames receive a suffix. Open that folder from the native agent's attachment picker. Image paste uses the Windows clipboard. Reopening a chat in another repository does not move its staged files there.
+`src/resources.ts` stages files in **`.AGENT_RELAY` in the current workspace**, not a chat-specific cloud store. Originals are preserved; conflicting filenames receive a suffix. Open that folder from the native agent's attachment picker. Image paste uses the Windows clipboard. Reopening a chat in another repository does not move its staged files there.
 
-API connections use VS Code SecretStorage for keys and the configured endpoint for requests. These conversations support messages and attachments; native agent tools are not provided to API models. Local Ollama can work without a cloud account. The selected provider determines network requirements, supported formats and charges.
+`src/apiAgents.ts` uses VS Code SecretStorage for API keys and sends requests to the configured endpoint. These conversations support messages and attachments; native agent tools are not provided to API models. Local Ollama can work without a cloud account. The selected provider determines network requirements, supported formats and charges.
 
 ### Usage and native settings
 
-The sidebar shows remaining allowance, not usage consumed. **–** means the provider has no applicable window or has not supplied a value. OpenRouter reports the available API-key budget in USD when configured; it is not a token estimate or necessarily the total account balance. Unsupported providers show **–**.
+`src/usage.ts` normalizes provider values for the sidebar, which shows remaining allowance, not usage consumed. **–** means the provider has no applicable window or has not supplied a value. OpenRouter reports the available API-key budget in USD when configured; it is not a token estimate or necessarily the total account balance. Unsupported providers show **–**.
 
-**Detail** opens native Codex settings or Claude's account interface on supported versions. Compatibility commands are added to recognized native-extension builds with rollback backups; unknown versions fall back to their standard VS Code settings. Native-extension updates can require a compatibility update. AgentRelay is independent of OpenAI and Anthropic.
+**Detail** opens native Codex settings or Claude's account interface on supported versions. `src/nativeCompatibility.ts` adds compatibility commands to recognized native-extension builds with rollback backups; unknown versions fall back to their standard VS Code settings. Native-extension updates can require a compatibility update. AgentRelay is independent of OpenAI and Anthropic.
 
 ## Install
 
@@ -71,11 +66,23 @@ npm run package
 
 Compiled code is written to `dist/`; `codex-claude-ui-0.6.0.vsix` is written to the project root.
 
+## System access
+
+| What it touches | Why |
+|---|---|
+| Local Codex and Claude Code history | Reads conversations and available account usage for the sidebar and linked sessions. |
+| Workspace files and `.git/info/exclude` | Copies files you select into `<workspace>/.AGENT_RELAY/` and excludes that folder from Git. |
+| Native agent configuration and extension files | Writes shared-context hooks or compatibility backups when those features are enabled. |
+| Windows file picker and clipboard | Opens the file picker or stages selected image files for paste when you request it. |
+| Configured API endpoint | Sends messages and attachments to the provider selected for an API conversation. |
+
+API keys stay in VS Code SecretStorage; staged files stay in the workspace until you remove them.
+
 ## Requirements
 
 VS Code 1.94 or newer and a trusted local filesystem workspace. Windows with Remote WSL is the verified working environment; browser-only VS Code is unsupported. Native agents require their own installed extension and authentication. Codex needs a CLI with `app-server` support. Shared-context hooks need Node.js on the workspace host. The Windows file picker requires PowerShell, and WSL path conversion uses `wslpath`.
 
-## Configuration
+## Settings
 
 | Setting | Default | Purpose |
 |---|---|---|
@@ -84,6 +91,12 @@ VS Code 1.94 or newer and a trusted local filesystem workspace. Windows with Rem
 | `codexConversation.claudeExecutable` | empty | Claude executable override; otherwise use the installed extension executable. |
 
 The sidebar gear opens language and agent settings. Codex follows the selected language; Claude follows the VS Code display language. Conversation content and model responses are not translated. Command Palette labels follow VS Code's display language.
+
+| What | Where |
+|---|---|
+| Staged files | `<workspace>/.AGENT_RELAY/` |
+| Saved AgentRelay conversations | VS Code extension global storage on the workspace host, in `conversations/` |
+| API keys | VS Code SecretStorage |
 
 ## Testing
 
@@ -108,4 +121,4 @@ CI checks types, browser-script syntax, translations, conversation persistence, 
 
 ---
 
-<a href="https://github.com/murpiano"><img src="resources/murpiano-signature.gif" alt="Authored by murpiano" height="95"></a>
+<sub>Authored by Bogdan Trotsenko</sub>
