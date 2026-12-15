@@ -1,7 +1,7 @@
 {
   "name": "codex-claude-ui",
   "displayName": "AgentRelay",
-  "description": "One sidebar for Codex, Claude Code and OpenAI-compatible models. Continue conversations across agents, manage files and track usage.",
+  "description": "VS Code sidebar for Codex and Claude Code, with optional model connections through OpenAI-compatible APIs. Share context, stage files and view remaining allowances.",
   "version": "0.6.0",
   "publisher": "murpiano",
   "private": true,
