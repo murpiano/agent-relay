@@ -1,6 +1,6 @@
 <h1><img src="resources/logo/agent-relay-logo.png" alt="" width="48" valign="middle"> AgentRelay</h1>
 
-<p><img src="docs/sessions-en.png" alt="AgentRelay sessions and agent chooser" width="49.6%"><img src="docs/screenshot-gap.png" width="4" height="1" alt=""><img src="docs/settings-en.png" alt="AgentRelay language and agent settings" width="49.6%"></p>
+<p><img src="docs/sessions-en.png" alt="AgentRelay sessions and agent chooser" width="49.6%"><img src="docs/screenshot-gap.png" width="4" height="1" alt=""><img src="docs/settings-readme.png" alt="AgentRelay language and agent settings" width="49.6%"></p>
 
 ---
 
