@@ -1,8 +1,6 @@
-<p align="center"><img src="resources/logo/agent-relay-logo.png" alt="AgentRelay" width="128"></p>
+<h1><img src="resources/logo/agent-relay-logo.png" alt="" width="48" valign="middle"> AgentRelay</h1>
 
-# AgentRelay
-
-<p><img src="docs/screenshot-english.png" alt="AgentRelay conversation sidebar and native Codex usage settings in VS Code" width="100%"></p>
+<p><img src="docs/sessions-en.png" alt="AgentRelay sessions and agent chooser" width="49.6%"><img src="docs/screenshot-gap.png" width="4" height="1" alt=""><img src="docs/settings-en.png" alt="AgentRelay language and agent settings" width="49.6%"></p>
 
 ---
 
@@ -12,7 +10,7 @@ AgentRelay brings coding conversations together in one sidebar in desktop VS Cod
 [![Release](https://img.shields.io/badge/release-v0.6.0-informational)](https://github.com/murpiano/agentrelay/releases/tag/v0.6.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
-[Download](https://github.com/murpiano/agentrelay/releases/tag/v0.6.0)&emsp;[Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui)
+[Download](https://github.com/murpiano/agentrelay/releases/tag/v0.6.0)
 
 [Features](#what-you-can-do)&emsp;[Install](#install)&emsp;[Configuration](#configuration)&emsp;[Limitations](#rough-edges)
 
@@ -24,12 +22,6 @@ AgentRelay brings coding conversations together in one sidebar in desktop VS Cod
 - Connect OpenRouter, Ollama and other OpenAI-compatible endpoints. Enable or disable connections and individual API models without deleting chats.
 - Press **Ctrl+Shift+F** or the header **+** to choose files. AgentRelay copies them into **`.AGENT_RELAY`** in the current workspace and excludes that folder from Git. Attach them using the agent's own file picker; selected images can also be pasted on Windows/WSL.
 - See remaining **5h / 7d** allowances and supported provider budgets. Open native account settings with **Detail**. Choose English or Russian for AgentRelay.
-
-## Screenshots
-
-<p><img src="docs/settings.png" alt="AgentRelay language and connected-agent settings" width="100%"></p>
-
-Screenshots use sample conversation titles. Agent controls and account options depend on the installed native extensions and your account.
 
 ## How it works
 
