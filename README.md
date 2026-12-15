@@ -7,10 +7,10 @@
 AgentRelay brings coding conversations together in one sidebar in desktop VS Code on Windows with WSL. Open Codex and Claude Code in their own tabs, continue with another agent, or connect models through an OpenAI-compatible API.
 
 [![CI](https://github.com/murpiano/agentrelay/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/agentrelay/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.6.0-informational)](https://github.com/murpiano/agentrelay/releases/tag/v0.6.0)
+[![Release](https://img.shields.io/badge/release-v0.6.1-informational)](https://github.com/murpiano/agentrelay/releases/tag/v0.6.1)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
-[Download](https://github.com/murpiano/agentrelay/releases/tag/v0.6.0)
+[Download](https://github.com/murpiano/agentrelay/releases/tag/v0.6.1)
 
 [What you can do](#what-you-can-do)&emsp;[Install](#install)&emsp;[Rough edges](#rough-edges)
 
@@ -36,11 +36,11 @@ Shared context uses hooks managed by `src/contextSetup.ts` and the session links
 
 `src/usage.ts` normalizes provider values for the sidebar, which shows remaining allowance, not usage consumed. **–** means the provider has no applicable window or has not supplied a value. OpenRouter reports the available API-key budget in USD when configured; it is not a token estimate or necessarily the total account balance. Unsupported providers show **–**.
 
-**Detail** opens native Codex settings or Claude's account interface on supported versions. `src/nativeCompatibility.ts` adds compatibility commands to recognized native-extension builds with rollback backups; unknown versions fall back to their standard VS Code settings. Native-extension updates can require a compatibility update. AgentRelay is independent of OpenAI and Anthropic.
+**Detail** opens native Codex settings or Claude's account interface on supported versions. `src/nativeCompatibility.ts` adds compatibility commands to recognized native-extension builds with rollback backups; unknown versions fall back to their standard VS Code settings. Native-extension updates can require a compatibility update. AgentRelay is developed independently of OpenAI and Anthropic.
 
 ## Install
 
-[Download](https://github.com/murpiano/agentrelay/releases/tag/v0.6.0)
+[Download](https://github.com/murpiano/agentrelay/releases/tag/v0.6.1)
 
 ### For users
 
@@ -64,7 +64,7 @@ npm ci
 npm run package
 ```
 
-Compiled code is written to `dist/`; `codex-claude-ui-0.6.0.vsix` is written to the project root.
+Compiled code is written to `dist/`; the VSIX is written to the project root.
 
 ## Requirements
 
