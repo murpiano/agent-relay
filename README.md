@@ -12,7 +12,7 @@ AgentRelay brings coding conversations together in one sidebar in desktop VS Cod
 
 [Download](https://github.com/murpiano/agentrelay/releases/tag/v0.6.0)
 
-[What you can do](#what-you-can-do)&emsp;[Install](#install)&emsp;[Requirements](#requirements)&emsp;[Rough edges](#rough-edges)
+[What you can do](#what-you-can-do)&emsp;[Install](#install)&emsp;[Rough edges](#rough-edges)
 
 ## What you can do
 
@@ -66,23 +66,11 @@ npm run package
 
 Compiled code is written to `dist/`; `codex-claude-ui-0.6.0.vsix` is written to the project root.
 
-## System access
-
-| What it touches | Why |
-|---|---|
-| Local Codex and Claude Code history | Reads conversations and available account usage for the sidebar and linked sessions. |
-| Workspace files and `.git/info/exclude` | Copies files you select into `<workspace>/.AGENT_RELAY/` and excludes that folder from Git. |
-| Native agent configuration and extension files | Writes shared-context hooks or compatibility backups when those features are enabled. |
-| Windows file picker and clipboard | Opens the file picker or stages selected image files for paste when you request it. |
-| Configured API endpoint | Sends messages and attachments to the provider selected for an API conversation. |
-
-API keys stay in VS Code SecretStorage; staged files stay in the workspace until you remove them.
-
 ## Requirements
 
 VS Code 1.94 or newer and a trusted local filesystem workspace. Windows with Remote WSL is the verified working environment; browser-only VS Code is unsupported. Native agents require their own installed extension and authentication. Codex needs a CLI with `app-server` support. Shared-context hooks need Node.js on the workspace host. The Windows file picker requires PowerShell, and WSL path conversion uses `wslpath`.
 
-## Settings
+## Configuration
 
 | Setting | Default | Purpose |
 |---|---|---|
@@ -121,4 +109,4 @@ CI checks types, browser-script syntax, translations, conversation persistence, 
 
 ---
 
-<sub>Authored by Bogdan Trotsenko</sub>
+<a href="https://github.com/murpiano"><img src="resources/murpiano-signature.gif" alt="Authored by murpiano" height="95"></a>
