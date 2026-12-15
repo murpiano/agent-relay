@@ -6,11 +6,11 @@
 
 AgentRelay brings coding conversations together in one sidebar in desktop VS Code on Windows with WSL. Open Codex and Claude Code in their own tabs, continue with another agent, or connect models through an OpenAI-compatible API.
 
-[![CI](https://github.com/murpiano/agentrelay/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/agentrelay/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.6.1-informational)](https://github.com/murpiano/agentrelay/releases/tag/v0.6.1)
+[![CI](https://github.com/murpiano/agent-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/agent-relay/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v0.6.1-informational)](https://github.com/murpiano/agent-relay/releases/tag/v0.6.1)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
-[Download](https://github.com/murpiano/agentrelay/releases/tag/v0.6.1)
+[Download](https://github.com/murpiano/agent-relay/releases/tag/v0.6.1)
 
 [What you can do](#what-you-can-do)&emsp;[Install](#install)&emsp;[Rough edges](#rough-edges)
 
@@ -40,7 +40,7 @@ Shared context uses hooks managed by `src/contextSetup.ts` and the session links
 
 ## Install
 
-[Download](https://github.com/murpiano/agentrelay/releases/tag/v0.6.1)
+[Download](https://github.com/murpiano/agent-relay/releases/tag/v0.6.1)
 
 ### For users
 
@@ -58,13 +58,23 @@ Uninstall through the Extensions view. Native chats and staged files remain on d
 Requires Node.js 24 and npm.
 
 ```bash
-git clone https://github.com/murpiano/agentrelay.git
-cd agentrelay
+git clone https://github.com/murpiano/agent-relay.git
+cd agent-relay
 npm ci
 npm run package
 ```
 
 Compiled code is written to `dist/`; the VSIX is written to the project root.
+
+## System access
+
+| What it touches | Why |
+|---|---|
+| Workspace files | Stages selected files in `.AGENT_RELAY` when you add them to a chat. |
+| VS Code extension storage | Saves AgentRelay conversations and settings on the workspace host. |
+| VS Code SecretStorage | Stores keys for configured API connections. |
+| Network | Sends prompts and attachments to the selected API endpoint; native agents use their own connections. |
+| Native extension files | Adds compatibility commands to recognized builds when opening supported account details, with rollback backups. |
 
 ## Requirements
 
@@ -109,4 +119,4 @@ CI checks types, browser-script syntax, translations, conversation persistence, 
 
 ---
 
-<a href="https://github.com/murpiano"><img src="resources/murpiano-signature.gif" alt="Authored by murpiano" height="95"></a>
+<sub>Authored by murpiano</sub>
