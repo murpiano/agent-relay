@@ -1,6 +1,6 @@
 {
   "name": "codex-claude-ui",
-  "displayName": "Agent Relay",
+  "displayName": "AgentRelay",
   "description": "Browse Codex, Claude Code, and connected AI chats in one VS Code sidebar. Continue between agents, stage files, and check remaining allowances.",
   "version": "0.6.0",
   "publisher": "murpiano",
