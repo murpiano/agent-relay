@@ -7,10 +7,10 @@
 Agent Relay brings coding conversations together in one sidebar in desktop VS Code on Windows with WSL. Open Codex and Claude Code in their own tabs, continue with another agent, or connect models through an OpenAI-compatible API.
 
 [![CI](https://github.com/murpiano/agent-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/agent-relay/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.6.2-informational)](https://github.com/murpiano/agent-relay/releases/tag/v0.6.2)
+[![Release](https://img.shields.io/badge/release-v0.6.3-informational)](https://github.com/murpiano/agent-relay/releases/tag/v0.6.3)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
-[Download](https://github.com/murpiano/agent-relay/releases/tag/v0.6.2)&emsp;[Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui)
+[Download](https://github.com/murpiano/agent-relay/releases/tag/v0.6.3)&emsp;[Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui)
 
 [What you can do](#what-you-can-do)&emsp;[Install](#install)&emsp;[Rough edges](#rough-edges)
 
@@ -40,7 +40,7 @@ Shared context uses hooks managed by `src/contextSetup.ts` and the session links
 
 ## Install
 
-[Download](https://github.com/murpiano/agent-relay/releases/tag/v0.6.2)
+[Download](https://github.com/murpiano/agent-relay/releases/tag/v0.6.3)
 
 ### For users
 
