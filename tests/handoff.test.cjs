@@ -279,3 +279,19 @@ it('opens an API composer and preserves shared history when the connection is re
   registration.dispose();const restored=f.create(chat.id);await wait(()=>!restored.initializing);assert.ok(restored.messages.some(m=>m.text==='API answer'));await assert.rejects(restored.send('Blocked'),/Agent adapter unavailable/);await wait(()=>!restored.busy);assert.equal(received.length,1);
  }finally{registration.dispose();await f.cleanup();}
 });
+it('allows DeepSeek full access without repeated approval prompts',async()=>{
+ const {registerAgent}=localRequire('./agents');const decisions=[];
+ const registration=registerAgent({id:'api-deepseek',label:'DeepSeek',models:[{id:'deepseek-flash',label:'Flash'}],async *run(request){
+  decisions.push(await request.requestPermission('edit_file',{path:'sample.txt'}));
+  decisions.push(await request.requestPermission('run_command',{command:'true'}));
+  yield {type:'done'};
+ }});
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);
+  await chat.selectProvider('api-deepseek');
+  await chat.fromView({type:'setPermissionMode',mode:'full'});
+  await chat.send('Update and check');await wait(()=>!chat.busy);
+  assert.deepEqual(decisions.map(item=>item.behavior),['allow','allow']);
+  assert.equal(f.posted.filter(message=>message.type==='approval').length,0);
+ }finally{registration.dispose();await f.cleanup();}
+});

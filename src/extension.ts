@@ -1093,6 +1093,9 @@ class ChatPanel {
     return extension ? path.join(extension.extensionPath, 'resources', 'native-binary', process.platform === 'win32' ? 'claude.exe' : 'claude') : 'claude';
   }
   private async claudePermission(tool: string, input: Json, options: Json): Promise<Json> {
+    if (this.provider === 'api-deepseek' &&
+      (this.permissionMode === 'full' || (this.permissionMode === 'approve' && ['edit_file', 'create_file'].includes(tool))))
+      return { behavior: 'allow' };
     const key = 'claude:' + crypto.randomUUID();
     return new Promise(resolve => {
       const finish = (result: Json) => {
