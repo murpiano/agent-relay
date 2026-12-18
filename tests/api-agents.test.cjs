@@ -8,7 +8,7 @@ const {createRequire}=require('node:module');
 const root=path.join(__dirname,'..');
 function fixture(vscode={}) {
  const exports={}; const req=createRequire(path.join(root,'dist/apiAgents.js'));
- vm.runInNewContext(fs.readFileSync(path.join(root,'dist/apiAgents.js'),'utf8'),{exports,Buffer,TextDecoder,AbortSignal,URL,fetch,require:n=>n==='vscode'?vscode:n==='./i18n'?{t:(k,v)=>k+JSON.stringify(v||{})}:req(n)});return exports;
+ vm.runInNewContext(fs.readFileSync(path.join(root,'dist/apiAgents.js'),'utf8'),{exports,Buffer,TextDecoder,AbortSignal,URL,fetch,require:n=>n==='vscode'?vscode:n==='./i18n'?{t:(k,v)=>k+JSON.stringify(v||{})}:n==='./deepseek'?{runDeepSeek:()=>{}}:req(n)});return exports;
 }
 it('sends full visible history to the selected API model and enforces disabled models before network access',async()=>{
  let calls=[];let status=200;
@@ -33,4 +33,13 @@ it('saves API keys separately, preserves disabled models on edit, and cancellati
  await api.updateApiConnection(connection.id,false,'two');inputs=['Renamed',connection.baseUrl,'','one,two'];await api.configureApiConnection(connection.id);assert.equal(api.apiConnections()[0].models[1].enabled,false);assert.equal([...secrets.values()][0],'secret');
  inputs=[undefined];await api.configureApiConnection();assert.equal(api.apiConnections().length,1);
  await api.removeApiConnection(connection.id);assert.equal(api.apiConnections().length,0);assert.equal(secrets.size,0);
+});
+it('adds DeepSeek with a fixed endpoint and keeps its key in SecretStorage',async()=>{
+ const values=new Map(),secrets=new Map();let input='deepseek-secret';
+ const api=fixture({window:{showInputBox:async()=>input}});
+ api.initializeApiAgents({globalState:{get:(k,d)=>values.get(k)??d,update:async(k,v)=>values.set(k,v)},secrets:{get:async k=>secrets.get(k),store:async(k,v)=>secrets.set(k,v),delete:async k=>secrets.delete(k)}});
+ await api.configureDeepSeek();const connection=api.apiConnections()[0];
+ assert.equal(connection.id,'api-deepseek');assert.equal(connection.baseUrl,'https://api.deepseek.com');assert.equal(connection.models[0].id,'deepseek-flash');
+ assert.equal(secrets.get('api-agent:api-deepseek'),'deepseek-secret');assert.doesNotMatch(JSON.stringify([...values.values()]),/deepseek-secret/);
+ input='';await api.configureDeepSeek();assert.equal(secrets.get('api-agent:api-deepseek'),'deepseek-secret');assert.equal(api.apiConnections().length,1);
 });

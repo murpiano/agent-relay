@@ -1,6 +1,6 @@
 import { codexUsage, Usage } from './usage';
 import { readClaudeUsage } from './agentUsage';
-import { initializeApiAgents, readApiUsage, apiConnections, configureApiConnection, updateApiConnection, removeApiConnection, removeApiModel } from './apiAgents';
+import { initializeApiAgents, readApiUsage, apiConnections, configureApiConnection, configureDeepSeek, updateApiConnection, removeApiConnection, removeApiModel } from './apiAgents';
 import { initializeConnectedAgents, connectedAgents, addConnectedAgent, showAgentDetails, configureAgent, setAgentConnected, setAgentEnabled, synchronizeAgentLanguages, registerNativeAgent, integrationFor } from './connectedAgents';
 import { prepareResources, copyResources } from './resources';
 import { OpeningTabs } from './openingTabs';
@@ -1518,10 +1518,10 @@ export function activate(context: vscode.ExtensionContext): AgentChatApi {
     if (managingAgent) return;
     managingAgent = true;
     try {
-      if (action === 'addAgent') await addConnectedAgent(() => configureApiConnection());
+      if (action === 'addAgent') await addConnectedAgent(() => configureApiConnection(), () => configureDeepSeek(), apiConnections().some(agent => agent.providerType === 'deepseek'));
       if (action === 'removeAgent' && typeof id === 'string') { if (id.startsWith('api-')) await removeApiConnection(id); else await setAgentConnected(id, false); }
-      if (action === 'agentDetail' && typeof id === 'string') { if (id.startsWith('api-')) await configureApiConnection(id); else await showAgentDetails(id); }
-      if (action === 'configureAgent' && typeof id === 'string') { if (id.startsWith('api-')) await configureApiConnection(id); else await configureAgent(id); }
+      if (action === 'agentDetail' && typeof id === 'string') { if (id.startsWith('api-')) await (apiConnections().find(agent => agent.id === id)?.providerType === 'deepseek' ? configureDeepSeek() : configureApiConnection(id)); else await showAgentDetails(id); }
+      if (action === 'configureAgent' && typeof id === 'string') { if (id.startsWith('api-')) await (apiConnections().find(agent => agent.id === id)?.providerType === 'deepseek' ? configureDeepSeek() : configureApiConnection(id)); else await configureAgent(id); }
       if (['toggleAgent', 'toggleModel'].includes(action) && typeof id === 'string' && typeof enabled === 'boolean') {
         if (id.startsWith('api-')) await updateApiConnection(id, enabled, action === 'toggleModel' ? modelId : undefined);
         else if (action === 'toggleAgent') await setAgentEnabled(id, enabled);

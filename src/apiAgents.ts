@@ -5,8 +5,9 @@ import { readFile, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import { AgentAdapter, AgentEvent, AgentRequest, adapters, registerAgent } from './agents';
 import { t } from './i18n';
+import { runDeepSeek } from './deepseek';
 
-export type ApiConnection = { id: string; label: string; baseUrl: string; enabled: boolean; models: { id: string; label: string; enabled: boolean }[] };
+export type ApiConnection = { id: string; label: string; baseUrl: string; enabled: boolean; providerType?: 'deepseek'; models: { id: string; label: string; enabled: boolean }[] };
 const key = 'codexConversation.apiConnections';
 let context: vscode.ExtensionContext;
 const registrations = new Map<string, { dispose(): void }>();
@@ -34,6 +35,17 @@ export async function removeApiModel(id: string, modelId: string): Promise<void>
 export async function removeApiConnection(id: string): Promise<void> {
   await save(apiConnections().filter(item => item.id !== id));
   await context.secrets.delete('api-agent:' + id);
+}
+export async function configureDeepSeek(): Promise<void> {
+  const old = apiConnections().find(item => item.providerType === 'deepseek');
+  const token = await vscode.window.showInputBox({ title: t('ui.deepseek_setup'), prompt: t(old ? 'ui.deepseek_key_edit' : 'ui.deepseek_key'), password: true, ignoreFocusOut: true,
+    validateInput: value => !old && !value.trim() ? t('ui.api_required') : undefined });
+  if (token === undefined) return;
+  const id = old?.id || 'api-deepseek';
+  if (token.trim()) await context.secrets.store('api-agent:' + id, token.trim());
+  const connection: ApiConnection = { id, label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', providerType: 'deepseek', enabled: old?.enabled ?? true,
+    models: [{ id: 'deepseek-flash', label: 'DeepSeek Flash', enabled: old?.models.find(model => model.id === 'deepseek-flash')?.enabled ?? true }] };
+  await save([...apiConnections().filter(item => item.id !== id), connection]);
 }
 async function fetchJson(baseUrl: string, route: string, token: string | undefined, signal: AbortSignal, body?: unknown): Promise<any> {
   const response = await fetch(validateBaseUrl(baseUrl) + route, { method: body ? 'POST' : 'GET', redirect: 'error', signal,
@@ -89,6 +101,7 @@ export function createApiAdapter(connection: ApiConnection, secret: () => Promis
     const active = current();
     const model = request.model || active.models.find(item => item.enabled)?.id;
     if (!active.enabled || !active.models.some(item => item.id === model && item.enabled)) throw new Error(t('ui.api_model_disabled'));
+    if (active.providerType === 'deepseek') { yield* runDeepSeek(request, model!, await secret(), active.baseUrl); return; }
     const messages: any[] = [];
     for (const message of request.history || []) {
       if (message.kind !== 'user' && !(message.kind === 'assistant' && message.phase !== 'analysis')) continue;

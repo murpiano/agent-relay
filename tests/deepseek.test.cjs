@@ -1,0 +1,93 @@
+const { it } = require('node:test');
+const assert = require('node:assert/strict');
+const { mkdtemp, writeFile, readFile, mkdir, rm } = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const http = require('node:http');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const { createRequire } = require('node:module');
+const moduleExports = {};
+const req = createRequire(path.join(__dirname, '../dist/deepseek.js'));
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../dist/deepseek.js'), 'utf8'), { exports: moduleExports, Buffer, TextDecoder, AbortSignal, Blob, FormData, fetch,
+  require: name => name === './i18n' ? { t: (key, values) => key + JSON.stringify(values || {}) } : req(name) });
+const { runDeepSeek } = moduleExports;
+
+async function serverFor(handler) {
+  const server = http.createServer(handler);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return { url: `http://127.0.0.1:${server.address().port}`, close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } };
+}
+function request(cwd, files = [], approve = true) {
+  return { cwd, files, prompt: 'Inspect and edit', history: [], signal: new AbortController().signal,
+    requestPermission: async () => ({ behavior: approve ? 'allow' : 'deny' }) };
+}
+it('DeepSeek reads workspace files, rejects outside paths, and edits only after approval', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'relay-deepseek-'));
+  await writeFile(path.join(root, 'app.txt'), 'old value');
+  await writeFile(path.join(root, '.env'), 'SECRET=hidden');
+  let turn = 0, last;
+  const api = await serverFor(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    last = JSON.parse(raw);
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(turn++ === 0 ? { choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [
+      { id: 'read', type: 'function', function: { name: 'read_file', arguments: '{"path":"app.txt"}' } },
+      { id: 'outside', type: 'function', function: { name: 'read_file', arguments: '{"path":"../outside.txt"}' } },
+      { id: 'private', type: 'function', function: { name: 'read_file', arguments: '{"path":".env"}' } },
+      { id: 'edit', type: 'function', function: { name: 'edit_file', arguments: '{"path":"app.txt","old_text":"old","new_text":"new"}' } }
+    ] } }] } : { choices: [{ finish_reason: 'stop', message: { content: 'Updated app.txt' } }] }));
+  });
+  try {
+    const events = []; for await (const event of runDeepSeek(request(root), 'deepseek-flash', 'key', api.url)) events.push(event);
+    assert.equal(events.at(-1).type, 'done');
+    assert.equal(await readFile(path.join(root, 'app.txt'), 'utf8'), 'new value');
+    assert.deepEqual(last.messages.filter(item => item.role === 'tool').map(item => item.tool_call_id), ['read', 'outside', 'private', 'edit']);
+    assert.match(last.messages.find(item => item.tool_call_id === 'read').content, /old value/);
+    assert.match(last.messages.find(item => item.tool_call_id === 'outside').content, /outside the workspace/);
+    assert.match(last.messages.find(item => item.tool_call_id === 'private').content, /Private or generated path/);
+    assert.equal(last.messages.find(item => item.tool_call_id === 'edit').content, 'Updated app.txt');
+    assert.equal(last.thinking.type, 'disabled');
+  } finally { await api.close(); await rm(root, { recursive: true, force: true }); }
+});
+it('DeepSeek keeps denied edits unchanged and uploads a PDF while embedding an image', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'relay-deepseek-'));
+  await writeFile(path.join(root, 'app.txt'), 'old');
+  await writeFile(path.join(root, 'photo.png'), Buffer.from([137,80,78,71,13,10,26,10]));
+  await writeFile(path.join(root, 'notes.pdf'), '%PDF-1.4 test');
+  let turn = 0, uploaded = false, first;
+  const api = await serverFor(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/files') { uploaded = raw.includes('rich_layout_recognition') && raw.includes('notes.pdf'); res.end(JSON.stringify({ id: 'file-api-test' })); return; }
+    const body = JSON.parse(raw); if (!first) first = body;
+    res.end(JSON.stringify(turn++ === 0 ? { choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [
+      { id: 'edit', type: 'function', function: { name: 'edit_file', arguments: '{"path":"app.txt","old_text":"old","new_text":"new"}' } }
+    ] } }] } : { choices: [{ finish_reason: 'stop', message: { content: 'No change' } }] }));
+  });
+  try {
+    const files = [{ path: path.join(root, 'photo.png'), name: 'photo.png', image: true }, { path: path.join(root, 'notes.pdf'), name: 'notes.pdf' }];
+    const events = []; for await (const event of runDeepSeek(request(root, files, false), 'deepseek-flash', 'key', api.url)) events.push(event);
+    assert.equal(events.at(-1).type, 'done'); assert.equal(await readFile(path.join(root, 'app.txt'), 'utf8'), 'old');
+    assert.ok(uploaded); assert.equal(first.messages.at(-1).content[1].type, 'image_url');
+    assert.equal(first.messages.at(-1).content[2].file_id, 'file-api-test');
+  } finally { await api.close(); await rm(root, { recursive: true, force: true }); }
+});
+it('DeepSeek runs a command only after approval', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'relay-deepseek-'));
+  let turn = 0, last;
+  const api = await serverFor(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    last = JSON.parse(raw); res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(turn++ === 0 ? { choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [
+      { id: 'command', type: 'function', function: { name: 'run_command', arguments: '{"command":"printf command-ok"}' } }
+    ] } }] } : { choices: [{ finish_reason: 'stop', message: { content: 'Done' } }] }));
+  });
+  try {
+    for await (const event of runDeepSeek(request(root, [], true), 'deepseek-flash', 'key', api.url)) assert.ok(event);
+    assert.match(last.messages.find(item => item.tool_call_id === 'command').content, /command-ok/);
+    turn = 0;
+    for await (const event of runDeepSeek(request(root, [], false), 'deepseek-flash', 'key', api.url)) assert.ok(event);
+    assert.match(last.messages.find(item => item.tool_call_id === 'command').content, /Denied by user/);
+  } finally { await api.close(); await rm(root, { recursive: true, force: true }); }
+});
