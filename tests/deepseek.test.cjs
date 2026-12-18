@@ -48,6 +48,7 @@ it('DeepSeek reads workspace files, rejects outside paths, and edits only after 
     assert.match(last.messages.find(item => item.tool_call_id === 'private').content, /Private or generated path/);
     assert.equal(last.messages.find(item => item.tool_call_id === 'edit').content, 'Updated app.txt');
     assert.equal(last.thinking.type, 'disabled');
+    assert.match(last.messages[0].content, /You are DeepSeek.*model ID deepseek-flash/);
   } finally { await api.close(); await rm(root, { recursive: true, force: true }); }
 });
 it('DeepSeek keeps denied edits unchanged and uploads a PDF while embedding an image', async () => {
