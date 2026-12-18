@@ -1,6 +1,6 @@
 import { codexUsage, Usage } from './usage';
 import { readClaudeUsage } from './agentUsage';
-import { initializeApiAgents, readApiUsage, apiConnections, configureApiConnection, updateApiConnection, removeApiConnection, removeApiModel } from './apiAgents';
+import { initializeApiAgents, readApiUsage, apiConnections, configureApiConnection, configureDeepSeek, updateApiConnection, removeApiConnection, removeApiModel } from './apiAgents';
 import { initializeConnectedAgents, connectedAgents, addConnectedAgent, showAgentDetails, configureAgent, setAgentConnected, setAgentEnabled, synchronizeAgentLanguages, registerNativeAgent, integrationFor } from './connectedAgents';
 import { prepareResources, copyResources } from './resources';
 import { OpeningTabs } from './openingTabs';
@@ -562,6 +562,8 @@ class ChatPanel {
   private serializeMessages(): Json[] {
     return this.messages.map(message => {
       if (message.kind !== 'assistant') return message;
+      message = { ...message };
+      delete message.reasoningContent;
       let rendered = this.renderedMarkdown.get(message.id);
       if (!rendered || rendered.text !== message.text) {
         rendered = { text: message.text, html: this.markdown.render(message.text) };
@@ -662,6 +664,12 @@ class ChatPanel {
       }
       this.restoreComposers();
       for (const message of this.messages) for (const image of message.images || []) void this.loadImagePreview(image.path);
+      if (this.provider.startsWith('api-')) {
+        this.models = this.providerModels();
+        if (!this.models.some(item => item.model === this.model)) this.model = this.models[0]?.model;
+        const selected = this.models.find(item => item.model === this.model);
+        if (!selected?.efforts?.includes(this.effort)) this.effort = selected?.defaultEffort;
+      }
       if (this.provider !== 'codex') { if (!this.models.length || this.provider.startsWith('api-')) this.models = this.providerModels(); return; }
       await this.connect();
       const [models, limits] = await Promise.allSettled([this.server!.request('model/list', {}), this.server!.request('account/rateLimits/read', {})]);
@@ -927,6 +935,12 @@ class ChatPanel {
       this.planning = composer?.planning || false; this.pendingGoal = composer?.pendingGoal; this.activeGoal = composer?.activeGoal;
       this.selectedActions = composer?.selectedActions || []; this.actions = composer?.actions || [];
       this.tokenUsage = null; this.limits = null; this.models = composer?.models || this.providerModels();
+      if (this.provider.startsWith('api-')) {
+        this.models = this.providerModels();
+        if (!this.models.some(item => item.model === this.model)) this.model = this.models[0]?.model;
+        const selected = this.models.find(item => item.model === this.model);
+        if (!selected?.efforts?.includes(this.effort)) this.effort = selected?.defaultEffort;
+      }
       this.server?.dispose(); this.server = undefined;
       await this.persistConversation();
     } finally { await release(); }
@@ -1029,7 +1043,7 @@ class ChatPanel {
   }
   private providerModels(): Json[] {
     if (this.provider.startsWith('api-') && !adapters.has(this.provider)) return [];
-    return adapters.get(this.provider)?.models?.map(model => ({ model: model.id, displayName: model.label, efforts: [] })) || [{ model: '', displayName: t('ui.agent_default'), efforts: [] }];
+    return adapters.get(this.provider)?.models?.map(model => ({ model: model.id, displayName: model.label, efforts: model.efforts || [], defaultEffort: model.defaultEffort })) || [{ model: '', displayName: t('ui.agent_default'), efforts: [] }];
   }
   private async sendAdapter(prompt: string, files: Json[]): Promise<void> {
     const adapter = adapters.get(this.provider);
@@ -1039,7 +1053,7 @@ class ChatPanel {
     try {
       for await (const event of adapter.run({
         prompt, history: this.messages.slice(0, this.turnStartIndex), cwd: this.activeCwd, sessionId: this.conversation!.bindings[this.provider]?.id,
-        model: this.model, files: files.map(file => ({ path: file.path, name: file.name, image: file.image })),
+        model: this.model, effort: this.effort, files: files.map(file => ({ path: file.path, name: file.name, image: file.image })),
         signal: abort.signal, permissionMode: this.permissionMode,
         requestPermission: (tool, input) => this.claudePermission(tool, input, { signal: abort.signal }) as any
       })) {
@@ -1051,9 +1065,13 @@ class ChatPanel {
         } else if (event.type === 'message') {
           const message = event.message;
           if (!['assistant', 'tool'].includes(message.kind) || typeof message.text !== 'string' || typeof message.id !== 'string') throw new Error('Adapter returned an invalid message');
-          const item: Message = { id: this.provider + ':' + this.turnId + ':' + message.id, kind: message.kind, text: message.text, provider: this.provider, title: message.title, status: message.status, phase: message.phase };
+          const item: Message = { id: this.provider + ':' + this.turnId + ':' + message.id, kind: message.kind, text: message.text, provider: this.provider, title: message.title, status: message.status, phase: message.phase, reasoningContent: message.reasoningContent };
           const index = this.messages.findIndex(row => row.id === item.id);
           if (index >= 0) this.messages[index] = item; else this.messages.push(item);
+        } else if (event.type === 'usage') {
+          this.tokenUsage = { modelContextWindow: event.contextWindow, total: { inputTokens: event.inputTokens,
+            cachedInputTokens: event.cachedInputTokens, outputTokens: event.outputTokens,
+            totalTokens: event.inputTokens + event.outputTokens } };
         } else if (event.type === 'done') { completed = true; break; }
         await this.persistConversation(); this.scheduleState();
       }
@@ -1075,6 +1093,9 @@ class ChatPanel {
     return extension ? path.join(extension.extensionPath, 'resources', 'native-binary', process.platform === 'win32' ? 'claude.exe' : 'claude') : 'claude';
   }
   private async claudePermission(tool: string, input: Json, options: Json): Promise<Json> {
+    if (this.provider === 'api-deepseek' &&
+      (this.permissionMode === 'full' || (this.permissionMode === 'approve' && ['edit_file', 'create_file'].includes(tool))))
+      return { behavior: 'allow' };
     const key = 'claude:' + crypto.randomUUID();
     return new Promise(resolve => {
       const finish = (result: Json) => {
@@ -1518,10 +1539,10 @@ export function activate(context: vscode.ExtensionContext): AgentChatApi {
     if (managingAgent) return;
     managingAgent = true;
     try {
-      if (action === 'addAgent') await addConnectedAgent(() => configureApiConnection());
+      if (action === 'addAgent') await addConnectedAgent(() => configureApiConnection(), () => configureDeepSeek(), apiConnections().some(agent => agent.providerType === 'deepseek'));
       if (action === 'removeAgent' && typeof id === 'string') { if (id.startsWith('api-')) await removeApiConnection(id); else await setAgentConnected(id, false); }
-      if (action === 'agentDetail' && typeof id === 'string') { if (id.startsWith('api-')) await configureApiConnection(id); else await showAgentDetails(id); }
-      if (action === 'configureAgent' && typeof id === 'string') { if (id.startsWith('api-')) await configureApiConnection(id); else await configureAgent(id); }
+      if (action === 'agentDetail' && typeof id === 'string') { if (id.startsWith('api-')) await (apiConnections().find(agent => agent.id === id)?.providerType === 'deepseek' ? configureDeepSeek() : configureApiConnection(id)); else await showAgentDetails(id); }
+      if (action === 'configureAgent' && typeof id === 'string') { if (id.startsWith('api-')) await (apiConnections().find(agent => agent.id === id)?.providerType === 'deepseek' ? configureDeepSeek() : configureApiConnection(id)); else await configureAgent(id); }
       if (['toggleAgent', 'toggleModel'].includes(action) && typeof id === 'string' && typeof enabled === 'boolean') {
         if (id.startsWith('api-')) await updateApiConnection(id, enabled, action === 'toggleModel' ? modelId : undefined);
         else if (action === 'toggleAgent') await setAgentEnabled(id, enabled);

@@ -77,12 +77,13 @@ async function applyAgentLanguages(): Promise<void> {
   }
   if (errors.length) throw new Error(errors.join('\n'));
 }
-export async function addConnectedAgent(addApi: () => Promise<void>): Promise<void> {
+export async function addConnectedAgent(addApi: () => Promise<void>, addDeepSeek?: () => Promise<void>, hasDeepSeek = false): Promise<void> {
   const connected = new Set(connectedAgents().map(agent => agent.id));
   const candidates = availableAgents().filter(agent => !connected.has(agent.id));
-  const selected = await vscode.window.showQuickPick([...candidates, { id: 'api', label: t('ui.api_setup'), extensionId: '' }], { title: t('ui.add_agent'), placeHolder: t('ui.agents_choose') });
+  const selected = await vscode.window.showQuickPick([...candidates, ...(!hasDeepSeek && addDeepSeek ? [{ id: 'deepseek', label: 'DeepSeek', extensionId: '' }] : []), { id: 'api', label: t('ui.api_setup'), extensionId: '' }], { title: t('ui.add_agent'), placeHolder: t('ui.agents_choose') });
   if (!selected) return;
   if (selected.id === 'api') { await addApi(); return; }
+  if (selected.id === 'deepseek') { await addDeepSeek?.(); return; }
   await configureAgent(selected.id);
   await setAgentConnected(selected.id, true);
   await synchronizeAgentLanguages();
