@@ -7,12 +7,15 @@ import { AgentAdapter, AgentEvent, AgentRequest, adapters, registerAgent } from 
 import { t } from './i18n';
 import { runDeepSeek } from './deepseek';
 
-export type ApiConnection = { id: string; label: string; baseUrl: string; enabled: boolean; providerType?: 'deepseek'; models: { id: string; label: string; enabled: boolean }[] };
+export type ApiConnection = { id: string; label: string; baseUrl: string; enabled: boolean; providerType?: 'deepseek'; modelsRevision?: number; models: { id: string; label: string; enabled: boolean }[] };
 const key = 'codexConversation.apiConnections';
 let context: vscode.ExtensionContext;
 const registrations = new Map<string, { dispose(): void }>();
 export function initializeApiAgents(value: vscode.ExtensionContext): void { context = value; refreshApiAdapters(); }
-export function apiConnections(): ApiConnection[] { return context?.globalState.get<ApiConnection[]>(key, []) || []; }
+export function apiConnections(): ApiConnection[] { return (context?.globalState.get<ApiConnection[]>(key, []) || []).map(connection =>
+  connection.providerType === 'deepseek' && !connection.modelsRevision && !connection.models.some(model => model.id === 'deepseek-v4-pro')
+    ? { ...connection, modelsRevision: 2, models: [...connection.models, { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', enabled: true }] }
+    : connection); }
 export function validateBaseUrl(value: string): string {
   const url = new URL(value);
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error(t('ui.api_invalid_url'));
@@ -43,8 +46,11 @@ export async function configureDeepSeek(): Promise<void> {
   if (token === undefined) return;
   const id = old?.id || 'api-deepseek';
   if (token.trim()) await context.secrets.store('api-agent:' + id, token.trim());
-  const connection: ApiConnection = { id, label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', providerType: 'deepseek', enabled: old?.enabled ?? true,
-    models: [{ id: 'deepseek-flash', label: 'DeepSeek Flash', enabled: old?.models.find(model => model.id === 'deepseek-flash')?.enabled ?? true }] };
+  const connection: ApiConnection = { id, label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', providerType: 'deepseek', modelsRevision: 2, enabled: old?.enabled ?? true,
+    models: [
+      { id: 'deepseek-flash', label: 'DeepSeek Flash', enabled: old?.models.find(model => model.id === 'deepseek-flash')?.enabled ?? true },
+      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', enabled: old?.models.find(model => model.id === 'deepseek-v4-pro')?.enabled ?? true }
+    ] };
   await save([...apiConnections().filter(item => item.id !== id), connection]);
 }
 async function fetchJson(baseUrl: string, route: string, token: string | undefined, signal: AbortSignal, body?: unknown): Promise<any> {
@@ -97,7 +103,8 @@ async function fileContent(file: { path: string; name: string; image?: boolean }
   return { type: 'text', text: '\nFile: ' + file.name + '\n' + text };
 }
 export function createApiAdapter(connection: ApiConnection, secret: () => Promise<string | undefined>, current = () => connection): AgentAdapter {
-  return { id: connection.id, label: connection.label, models: connection.models.filter(model => model.enabled), async *run(request: AgentRequest): AsyncIterable<AgentEvent> {
+  return { id: connection.id, label: connection.label, models: connection.models.filter(model => model.enabled).map(model => ({ ...model,
+    ...(connection.providerType === 'deepseek' ? { efforts: ['none', 'low', 'high', 'max'], defaultEffort: 'none' } : {}) })), async *run(request: AgentRequest): AsyncIterable<AgentEvent> {
     const active = current();
     const model = request.model || active.models.find(item => item.enabled)?.id;
     if (!active.enabled || !active.models.some(item => item.id === model && item.enabled)) throw new Error(t('ui.api_model_disabled'));
@@ -131,8 +138,17 @@ export function refreshApiAdapters(): void {
 
 export async function readApiUsage(id: string): Promise<Usage> {
   const connection = apiConnections().find(item => item.id === id);
-  if (!connection || validateBaseUrl(connection.baseUrl) !== 'https://openrouter.ai/api/v1') return {};
+  if (!connection) return {};
   const token = await context.secrets.get('api-agent:' + id);
   if (!token) return {};
+  if (connection.providerType === 'deepseek') {
+    const data = await fetchJson(connection.baseUrl, '/user/balance', token, AbortSignal.timeout(10000));
+    const balances: Usage[] = (data.balance_infos || []).filter((item: any) =>
+      ['USD', 'CNY'].includes(item.currency) && item.total_balance !== null && item.total_balance !== undefined
+      && String(item.total_balance).trim() !== '' && Number.isFinite(Number(item.total_balance)))
+      .map((item: any) => ({ balance: Math.max(0, Number(item.total_balance)), unit: item.currency }));
+    return balances.find(item => item.unit === 'USD') || balances[0] || {};
+  }
+  if (validateBaseUrl(connection.baseUrl) !== 'https://openrouter.ai/api/v1') return {};
   return openRouterUsage(await fetchJson(connection.baseUrl, '/key', token, AbortSignal.timeout(10000)));
 }

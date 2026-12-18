@@ -9,6 +9,7 @@ export interface AgentRequest {
   cwd: string;
   sessionId?: string;
   model?: string;
+  effort?: string;
   files: { path: string; name: string; image?: boolean }[];
   signal: AbortSignal;
   permissionMode: 'ask' | 'approve' | 'full';
@@ -18,12 +19,13 @@ export interface AgentRequest {
 }
 export type AgentEvent =
   | { type: 'session'; id: string }
-  | { type: 'message'; message: Pick<ChatMessage, 'id' | 'text' | 'title' | 'status' | 'phase'> & { kind: 'assistant' | 'tool' } }
+  | { type: 'message'; message: Pick<ChatMessage, 'id' | 'text' | 'title' | 'status' | 'phase' | 'reasoningContent'> & { kind: 'assistant' | 'tool' } }
+  | { type: 'usage'; inputTokens: number; cachedInputTokens: number; outputTokens: number; contextWindow: number }
   | { type: 'done' };
 export interface AgentAdapter {
   id: string;
   label: string;
-  models?: { id: string; label: string }[];
+  models?: { id: string; label: string; efforts?: string[]; defaultEffort?: string }[];
   /** Actions insert a prompt into the draft; they never execute on selection. */
   listActions?(context: { cwd: string; signal: AbortSignal }): Promise<AgentAction[]>;
   run(request: AgentRequest): AsyncIterable<AgentEvent>;

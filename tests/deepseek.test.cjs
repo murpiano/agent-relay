@@ -92,3 +92,37 @@ it('DeepSeek runs a command only after approval', async () => {
     assert.match(last.messages.find(item => item.tool_call_id === 'command').content, /Denied by user/);
   } finally { await api.close(); await rm(root, { recursive: true, force: true }); }
 });
+it('DeepSeek sends selected reasoning effort, preserves reasoning with tools, and reports context usage', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'relay-deepseek-'));
+  let turn = 0, second;
+  const api = await serverFor(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw);
+    if (turn++) second = body;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(turn === 1 ? { usage: { prompt_tokens: 100, completion_tokens: 20, prompt_cache_hit_tokens: 25 },
+      choices: [{ finish_reason: 'tool_calls', message: { content: null, reasoning_content: 'private reasoning', tool_calls: [
+        { id: 'list', type: 'function', function: { name: 'list_files', arguments: '{}' } }
+      ] } }] } : { usage: { prompt_tokens: 150, completion_tokens: 30, prompt_cache_hit_tokens: 50 },
+      choices: [{ finish_reason: 'stop', message: { content: 'Done', reasoning_content: 'more private reasoning' } }] }));
+  });
+  try {
+    const events = []; for await (const event of runDeepSeek({ ...request(root), effort: 'max' }, 'deepseek-v4-pro', 'key', api.url)) events.push(event);
+    assert.equal(second.model, 'deepseek-v4-pro');
+    assert.equal(second.reasoning_effort, 'max');
+    assert.equal(second.thinking.type, 'enabled');
+    assert.equal(second.messages.find(item => item.role === 'assistant').reasoning_content, 'private reasoning');
+    assert.equal(events.filter(event => event.type === 'usage').at(-1).inputTokens, 150);
+    assert.equal(events.filter(event => event.type === 'usage').at(-1).contextWindow, 1048576);
+    assert.equal(events.find(event => event.type === 'message' && event.message.kind === 'assistant').message.reasoningContent, 'more private reasoning');
+  } finally { await api.close(); await rm(root, { recursive: true, force: true }); }
+});
+it('DeepSeek Pro rejects image history before sending a request', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'relay-deepseek-'));
+  try {
+    await assert.rejects(async () => {
+      for await (const event of runDeepSeek({ ...request(root), history: [{ kind: 'user', text: 'Image', files: [{ name: 'photo.png', path: path.join(root, 'photo.png') }] }] },
+        'deepseek-v4-pro', 'key', 'http://127.0.0.1:1')) assert.ok(event);
+    }, /deepseek_images_flash_only/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

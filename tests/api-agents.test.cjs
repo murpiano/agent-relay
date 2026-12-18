@@ -39,7 +39,24 @@ it('adds DeepSeek with a fixed endpoint and keeps its key in SecretStorage',asyn
  const api=fixture({window:{showInputBox:async()=>input}});
  api.initializeApiAgents({globalState:{get:(k,d)=>values.get(k)??d,update:async(k,v)=>values.set(k,v)},secrets:{get:async k=>secrets.get(k),store:async(k,v)=>secrets.set(k,v),delete:async k=>secrets.delete(k)}});
  await api.configureDeepSeek();const connection=api.apiConnections()[0];
- assert.equal(connection.id,'api-deepseek');assert.equal(connection.baseUrl,'https://api.deepseek.com');assert.equal(connection.models[0].id,'deepseek-flash');
+ assert.equal(connection.id,'api-deepseek');assert.equal(connection.baseUrl,'https://api.deepseek.com');assert.deepEqual(Array.from(connection.models,model=>model.id),['deepseek-flash','deepseek-v4-pro']);
  assert.equal(secrets.get('api-agent:api-deepseek'),'deepseek-secret');assert.doesNotMatch(JSON.stringify([...values.values()]),/deepseek-secret/);
  input='';await api.configureDeepSeek();assert.equal(secrets.get('api-agent:api-deepseek'),'deepseek-secret');assert.equal(api.apiConnections().length,1);
+});
+it('reads DeepSeek account balance without treating it as a message quota',async()=>{
+ let route,authorization;
+ const server=http.createServer((req,res)=>{route=req.url;authorization=req.headers.authorization;res.setHeader('Content-Type','application/json');res.end(JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:'12.34',granted_balance:'2.00',topped_up_balance:'10.34'}]}));});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try{
+  const connection={id:'api-deepseek',providerType:'deepseek',baseUrl:`http://127.0.0.1:${server.address().port}`,enabled:true,models:[{id:'deepseek-flash',label:'Flash',enabled:true}]};
+  const api=fixture();api.initializeApiAgents({globalState:{get:()=>[connection],update:async()=>{}},secrets:{get:async()=> 'test-key'}});
+  const usage=await api.readApiUsage(connection.id);
+  assert.equal(route,'/user/balance');assert.equal(authorization,'Bearer test-key');assert.equal(usage.balance,12.34);assert.equal(usage.unit,'USD');assert.equal(usage.five,undefined);
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+it('makes Pro available for an existing DeepSeek connection',async()=>{
+ const old={id:'api-deepseek',label:'DeepSeek',baseUrl:'https://api.deepseek.com',providerType:'deepseek',enabled:true,models:[{id:'deepseek-flash',label:'DeepSeek Flash',enabled:true}]};
+ const api=fixture();api.initializeApiAgents({globalState:{get:()=>[old],update:async()=>{}},secrets:{get:async()=> 'key'}});
+ assert.deepEqual(Array.from(api.apiConnections()[0].models,model=>model.id),['deepseek-flash','deepseek-v4-pro']);
+ assert.deepEqual(Array.from(api.createApiAdapter(api.apiConnections()[0],async()=> 'key').models[1].efforts),['none','low','high','max']);
 });
