@@ -189,11 +189,15 @@ export async function* runDeepSeek(request: AgentRequest, model: string, token: 
   const content: unknown[] = [{ type: 'text', text: request.prompt }];
   for (const file of request.files) content.push(await attachmentPart(file, token, request.signal, cache, endpoint));
   messages.push({ role: 'user', content });
-  for (let step = 0; step < 16; step++) {
+  const maxToolRounds = 48;
+  for (let step = 0; step <= maxToolRounds; step++) {
     if (request.signal.aborted) return;
+    const finalRound = step === maxToolRounds;
     const effort = ['none', 'low', 'high', 'max'].includes(request.effort || '') ? request.effort : 'none';
     const response = await fetch(endpoint + '/chat/completions', { method: 'POST', redirect: 'error', signal: AbortSignal.any([request.signal, AbortSignal.timeout(180000)]),
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ model, messages, tools,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ model,
+        messages: finalRound ? [...messages, { role: 'system', content: 'The tool budget for this turn is exhausted. Give a concise final answer now: report completed work, any unfinished work, and what the user should ask next. Do not claim unfinished work is done.' }] : messages,
+        tools, tool_choice: finalRound ? 'none' : 'auto',
         reasoning_effort: effort, thinking: { type: effort === 'none' ? 'disabled' : 'enabled' }, stream: false }) });
     if (!response.ok) throw new Error(t('ui.api_http_error', { status: response.status }));
     const result: any = await response.json(), choice = result.choices?.[0], answer = choice?.message;
@@ -207,6 +211,11 @@ export async function* runDeepSeek(request: AgentRequest, model: string, token: 
       throw new Error(t('ui.api_truncated'));
     }
     const calls: ToolCall[] = answer.tool_calls || [];
+    if (finalRound && calls.length) {
+      yield { type: 'message', message: { id: randomUUID(), kind: 'assistant', text: t('ui.deepseek_tool_budget'), phase: 'final_answer' } };
+      yield { type: 'done' };
+      return;
+    }
     if (calls.length) {
       messages.push({ role: 'assistant', content: answer.content || null, tool_calls: calls,
         ...(typeof answer.reasoning_content === 'string' ? { reasoning_content: answer.reasoning_content } : {}) });
@@ -221,11 +230,15 @@ export async function* runDeepSeek(request: AgentRequest, model: string, token: 
       continue;
     }
     const text = answer.content || answer.refusal;
-    if (typeof text !== 'string' || !text.trim()) throw new Error(t('ui.api_empty_response'));
+    if (typeof text !== 'string' || !text.trim()) {
+      if (!finalRound) throw new Error(t('ui.api_empty_response'));
+      yield { type: 'message', message: { id: randomUUID(), kind: 'assistant', text: t('ui.deepseek_tool_budget'), phase: 'final_answer' } };
+      yield { type: 'done' };
+      return;
+    }
     yield { type: 'message', message: { id: randomUUID(), kind: 'assistant', text, phase: 'final_answer',
       reasoningContent: typeof answer.reasoning_content === 'string' ? answer.reasoning_content : undefined } };
     yield { type: 'done' };
     return;
   }
-  throw new Error('DeepSeek exceeded the 16-step tool limit');
 }

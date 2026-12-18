@@ -143,3 +143,29 @@ it('answers connection identity from the adapter and omits old identity claims f
     assert.match(body.messages[0].content, /adapter in this repository is the code that sent this request/);
   } finally { await api.close(); await rm(root, { recursive: true, force: true }); }
 });
+it('DeepSeek finishes long tool runs with an answer instead of a step-limit error', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'relay-deepseek-'));
+  await writeFile(path.join(root, 'app.txt'), 'project content');
+  const bodies = [];
+  const api = await serverFor(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw); bodies.push(body);
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(body.tool_choice === 'none'
+      ? { choices: [{ finish_reason: 'stop', message: { content: 'Work remains; continue in a new turn.' } }] }
+      : { choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [
+          { id: String(bodies.length), type: 'function', function: { name: 'read_file', arguments: '{"path":"app.txt"}' } }
+        ] } }] }));
+  });
+  try {
+    const events = [];
+    for await (const event of runDeepSeek(request(root), 'deepseek-flash', 'key', api.url)) events.push(event);
+    assert.equal(bodies.length, 49);
+    assert.equal(bodies[16].tool_choice, 'auto');
+    assert.equal(bodies.at(-1).tool_choice, 'none');
+    assert.equal(bodies.at(-1).messages.filter(message => message.role === 'tool').length, 48);
+    assert.match(bodies.at(-1).messages.at(-1).content, /tool budget/);
+    assert.equal(events.at(-2).message.text, 'Work remains; continue in a new turn.');
+    assert.equal(events.at(-1).type, 'done');
+  } finally { await api.close(); await rm(root, { recursive: true, force: true }); }
+});
