@@ -48,7 +48,7 @@ it('DeepSeek reads workspace files, rejects outside paths, and edits only after 
     assert.match(last.messages.find(item => item.tool_call_id === 'private').content, /Private or generated path/);
     assert.equal(last.messages.find(item => item.tool_call_id === 'edit').content, 'Updated app.txt');
     assert.equal(last.thinking.type, 'disabled');
-    assert.match(last.messages[0].content, /You are DeepSeek.*model ID deepseek-flash/);
+    assert.match(last.messages[0].content, /DeepSeek API connection.*model ID deepseek-flash/);
   } finally { await api.close(); await rm(root, { recursive: true, force: true }); }
 });
 it('DeepSeek keeps denied edits unchanged and uploads a PDF while embedding an image', async () => {
@@ -125,4 +125,21 @@ it('DeepSeek Pro rejects image history before sending a request', async () => {
         'deepseek-v4-pro', 'key', 'http://127.0.0.1:1')) assert.ok(event);
     }, /deepseek_images_flash_only/);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+it('answers connection identity from the adapter and omits old identity claims from later context', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'relay-deepseek-'));
+  let requests = 0, body;
+  const api = await serverFor(async (req, res) => {
+    requests++; let raw = ''; for await (const chunk of req) raw += chunk;
+    body = JSON.parse(raw); res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'Ready' } }] }));
+  });
+  try {
+    const history = [{ kind: 'user', text: 'кто ты' }, { kind: 'assistant', phase: 'final_answer', text: 'I am another provider' }];
+    const identity = []; for await (const event of runDeepSeek({ ...request(root), prompt: 'давай ещё раз. что ты за агент', history }, 'deepseek-flash', 'key', api.url)) identity.push(event);
+    assert.equal(requests, 0); assert.match(identity[0].message.text, /ui.deepseek_identity/); assert.match(identity[0].message.text, /deepseek-flash/);
+    for await (const event of runDeepSeek({ ...request(root), prompt: 'Explain the project', history }, 'deepseek-flash', 'key', api.url)) assert.ok(event);
+    assert.equal(requests, 1); assert.equal(body.messages.length, 2);
+    assert.match(body.messages[0].content, /adapter in this repository is the code that sent this request/);
+  } finally { await api.close(); await rm(root, { recursive: true, force: true }); }
 });

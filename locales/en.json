@@ -320,7 +320,7 @@
   "ui.deepseek_key_edit": "New DeepSeek API key, or leave empty to keep the current key.",
   "ui.deepseek_key_missing": "DeepSeek API key is missing. Open Agent settings to add it.",
   "ui.deepseek_file_large": "Attachment exceeds the supported size: {name}",
-  "ui.deepseek_chat_hint": "DeepSeek can inspect project files and propose edits or commands. You approve every change and command. Messages and attachments are sent to DeepSeek when you press Send.",
+  "ui.deepseek_identity": "This Agent Relay chat connects to the DeepSeek API. Selected model ID: `{model}`. This comes from the extension connection; earlier claims about another provider were model errors.",
   "ui.deepseek_images_flash_only": "DeepSeek Flash supports images. Select Flash or start a new chat without images.",
   "ui.resources_choose_chat": "Choose the chat for these files",
   "ui.resources_choose_chat_hint": "Files belong to this conversation across projects. Native tabs do not expose their chat ID.",
