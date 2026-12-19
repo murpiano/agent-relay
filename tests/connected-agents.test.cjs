@@ -7,3 +7,16 @@ it('keeps disabled native agents listed, removes only connections and applies th
  await exports.setAgentEnabled('claude',false);assert.equal(exports.connectedAgents()[1].enabled,false);await exports.setAgentConnected('claude',false);assert.equal(exports.connectedAgents().length,1);assert.ok(installed.has('anthropic.claude-code'));
  await exports.setAgentConnected('claude',true);assert.equal(exports.connectedAgents()[1].enabled,true);language='auto';await exports.synchronizeAgentLanguages();assert.equal(current,'');assert.equal(updates.length,2);
 });
+
+it('offers Gemini CLI in Add Agent and connects it after opening its executable setting',async()=>{
+ const saved=new Map([['codexConversation.connectedAgents',['codex','claude']]]);let selected;
+ const picks=[],commands=[];const installed=new Set(['openai.chatgpt','anthropic.claude-code']);
+ const vscode={extensions:{getExtension:id=>installed.has(id)?{}:undefined},ConfigurationTarget:{Global:1},env:{language:'en'},workspace:{getConfiguration:()=>({get:()=>'',update:async()=>{}})},window:{showQuickPick:async(items)=>{picks.push(...items);return items.find(item=>item.id===selected);}},commands:{executeCommand:async(...args)=>commands.push(args)},Disposable:class{constructor(dispose){this.dispose=dispose;}}};
+ const exports={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../dist/connectedAgents.js'),'utf8'),{exports,require:n=>n==='vscode'?vscode:{languageSetting:()=> 'auto',t:k=>k}});
+ exports.initializeConnectedAgents({get:(k,d)=>saved.get(k)??d,update:async(k,v)=>saved.set(k,v)});
+ assert.deepEqual(Array.from(exports.connectedAgents(),agent=>agent.id),['codex','claude']);
+ selected='gemini';await exports.addConnectedAgent(async()=>{},undefined,false);
+ assert.ok(picks.some(item=>item.id==='gemini'));
+ assert.deepEqual(commands,[['workbench.action.openSettings','@id:codexConversation.geminiExecutable']]);
+ assert.deepEqual(Array.from(exports.connectedAgents(),agent=>agent.id),['codex','claude','gemini']);
+});

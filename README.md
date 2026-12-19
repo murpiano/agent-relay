@@ -4,7 +4,7 @@
 
 ---
 
-Agent Relay brings coding conversations together in one sidebar in desktop VS Code on Windows with WSL. Open Codex and Claude Code in their own tabs, continue with another agent, or connect models through an OpenAI-compatible API.
+Agent Relay brings coding conversations together in one sidebar in desktop VS Code on Windows with WSL. Open Codex and Claude Code in their own tabs, chat with Gemini CLI, continue with another agent, or connect models through an OpenAI-compatible API.
 
 [![CI](https://github.com/murpiano/agent-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/agent-relay/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/release-v0.6.3-informational)](https://github.com/murpiano/agent-relay/releases/tag/v0.6.3)
@@ -16,7 +16,7 @@ Agent Relay brings coding conversations together in one sidebar in desktop VS Co
 
 ## What you can do
 
-Browse and search Codex, Claude Code and saved API conversations in one sidebar, filter by workspace, and organize supported chats into folders. Click the Agent Relay logo beside a chat to choose an agent; native Codex and Claude Code open in editor tabs with their original controls. Link their sessions to share finished text answers before the next prompt, or connect an OpenAI-compatible endpoint such as OpenRouter or Ollama. Press **Ctrl+Shift+F** or the header **+** to stage files in the current workspace for the agent's own picker. Check remaining allowances, open native account settings with **Detail**, and choose English or Russian for Agent Relay.
+Browse and search Codex, Claude Code, Gemini CLI and saved API conversations in one sidebar, filter by workspace, and organize supported chats into folders. Click the Agent Relay logo beside a chat to choose an agent; native Codex and Claude Code open in editor tabs with their original controls. Gemini CLI runs in shared chats and resumes Gemini sessions created by Agent Relay; existing Gemini CLI session history is not imported. Link Codex and Claude sessions to share finished text answers before the next prompt, or connect an OpenAI-compatible endpoint such as OpenRouter or Ollama. Press **Ctrl+Shift+F** or the header **+** to stage files in the current workspace for the agent's own picker. Check remaining allowances, open native account settings with **Detail**, and choose English or Russian for Agent Relay.
 
 ## How it works
 
@@ -30,7 +30,7 @@ Shared context uses hooks managed by `src/contextSetup.ts` and the session links
 
 `src/resources.ts` stages files in **`.AGENT_RELAY` in the current workspace**, not a chat-specific cloud store. Originals are preserved; conflicting filenames receive a suffix. Open that folder from the native agent's attachment picker. Image paste uses the Windows clipboard. Reopening a chat in another repository does not move its staged files there.
 
-`src/apiAgents.ts` uses VS Code SecretStorage for API keys and sends requests to the configured endpoint. These conversations support messages and attachments; native agent tools are not provided to API models. Local Ollama can work without a cloud account. The selected provider determines network requirements, supported formats and charges.
+`src/gemini.ts` runs the configured Gemini CLI executable in headless streaming mode. The CLI supplies authentication and tool execution; Agent Relay maps its permission setting to Gemini's approval modes. Set `codexConversation.geminiExecutable` if `gemini` is not on PATH. `src/apiAgents.ts` uses VS Code SecretStorage for API keys and sends requests to the configured endpoint. These conversations support messages and attachments; native agent tools are not provided to API models. Local Ollama can work without a cloud account. The selected provider determines network requirements, supported formats and charges.
 
 ### Usage and native settings
 
@@ -45,7 +45,7 @@ Shared context uses hooks managed by `src/contextSetup.ts` and the session links
 ### For users
 
 1. Install [Agent Relay from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui), or download the VSIX and use **Extensions: Install from VSIX…**.
-2. Install and sign in to [Codex](https://marketplace.visualstudio.com/items?itemName=openai.chatgpt), [Claude Code](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code), or configure an API connection in **Settings → Agents → Add agent**. Only the agents you use need an account. In a WSL workspace, install the workspace extensions in WSL.
+2. Install and sign in to [Codex](https://marketplace.visualstudio.com/items?itemName=openai.chatgpt), [Claude Code](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code), or [Gemini CLI](https://github.com/google-gemini/gemini-cli), or configure an API connection in **Settings → Agents → Add agent**. Gemini CLI must be installed and authenticated in the same workspace environment; set `codexConversation.geminiExecutable` if needed. In a WSL workspace, install the workspace extensions and CLI in WSL.
 3. Open a trusted workspace and select Agent Relay in the activity bar. Choose **New session**, or click the logo beside an existing conversation and select an agent.
 4. After updating, run **Developer: Reload Window** if the old interface remains visible.
 

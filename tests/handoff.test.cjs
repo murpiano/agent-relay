@@ -11,7 +11,7 @@ const localRequire=createRequire(path.join(root,'dist/extension.js'));
 const wait=async predicate=>{for(let n=0;n<200;n++){if(predicate())return;await new Promise(r=>setTimeout(r,5));}throw new Error('Timed out');};
 async function fixture({liveCodex=false,writerConflict=false,continueSeparate=false}={}){
  const directory=await fsp.mkdtemp(path.join(os.tmpdir(),'handoff-'));
- const requests=[],posted=[];let serial=0,claudeFailure=false,approval=false;
+ const requests=[],posted=[],clipboard=[];let serial=0,claudeFailure=false,approval=false;
  class TestServer{
   async start(){} dispose(){} respond(){}
   async request(method,value){
@@ -42,7 +42,7 @@ async function fixture({liveCodex=false,writerConflict=false,continueSeparate=fa
  }};
  const workspaceValues=new Map();
  const context={extensionUri:{fsPath:root},globalStorageUri:{fsPath:directory},globalState:{get:(_k,d)=>d},workspaceState:{get:(k,d)=>workspaceValues.get(k)||d,update:async(k,v)=>{workspaceValues.set(k,JSON.parse(JSON.stringify(v)));}}};
- const vscode={window:{showWarningMessage:async(...args)=>{requests.push({warning:args[0]});return continueSeparate?args[2]:undefined;}},workspace:{workspaceFolders:[{uri:{fsPath:directory}}],getConfiguration:()=>({get:(_k,d)=>d})},extensions:{getExtension:()=>undefined},env:{language:'en'},Uri:{joinPath:(u,...p)=>({fsPath:path.join(u.fsPath,...p)})}};
+ const vscode={window:{showWarningMessage:async(...args)=>{requests.push({warning:args[0]});return continueSeparate?args[2]:undefined;}},workspace:{workspaceFolders:[{uri:{fsPath:directory}}],getConfiguration:()=>({get:(_k,d)=>d})},extensions:{getExtension:()=>undefined},env:{language:'en',clipboard:{writeText:async text=>clipboard.push(text)}},Uri:{joinPath:(u,...p)=>({fsPath:path.join(u.fsPath,...p)})}};
  const exports={};
  vm.runInNewContext(fs.readFileSync(path.join(root,'dist/extension.js'),'utf8').replaceAll('new AppServer(', liveCodex?'new AppServer(':'new TestServer(')+'\nexports.ChatPanel=ChatPanel;', {exports,TestServer,Buffer,process,setTimeout,clearTimeout,setInterval,clearInterval,AbortController,require:n=>n==='./apiAgents'?{apiConnections:()=>[]}:n==='./connectedAgents'?{connectedAgents:()=>[]}:n==='./openingTabs'?{OpeningTabs:class{}}:n==='./linkedNative'?{LinkedNative:class{},contextRoot:()=>path.join(directory,'native-context')}:n==='./nativeWindows'?{NativeWindows:class{},nativeProvider:v=>v==='codex'||v==='claude'}:n==='vscode'?vscode:n==='./i18n'?{t:(k,args)=>k+(args?JSON.stringify(args):''),localization:()=>({language:'en'})}:n==='./claude'?{...localRequire(n),claudeSdk:async()=>sdk}:n==='./windows'?{attachmentPaths:async paths=>paths}:localRequire(n)});
  const panels=[];
@@ -50,8 +50,19 @@ async function fixture({liveCodex=false,writerConflict=false,continueSeparate=fa
   const panel={title:'New chat',visible:true,webview:{asWebviewUri:u=>u.fsPath,cspSource:'self',postMessage:m=>{posted.push(JSON.parse(JSON.stringify(m)));return Promise.resolve(true);},onDidReceiveMessage(){}},onDidDispose(){},onDidChangeViewState(){},reveal(){}};
   const chat=new exports.ChatPanel(context,panel,id,()=>{},()=>{},()=>{});panels.push(chat);return chat;
  };
- return {create,requests,posted,setFailure:v=>claudeFailure=v,setApproval:v=>approval=v,cleanup:async()=>{for(const panel of panels)panel.dispose();await new Promise(r=>setTimeout(r,25));await fsp.rm(directory,{recursive:true,force:true});}};
+ return {create,requests,posted,clipboard,setFailure:v=>claudeFailure=v,setApproval:v=>approval=v,cleanup:async()=>{for(const panel of panels)panel.dispose();await new Promise(r=>setTimeout(r,25));await fsp.rm(directory,{recursive:true,force:true});}};
 }
+it('copies only a user message from the active conversation',async()=>{
+ const f=await fixture();try{
+  const chat=f.create();await wait(()=>!chat.initializing);await chat.send('Copy this exact prompt');await wait(()=>!chat.busy);
+  const user=chat.messages.find(message=>message.kind==='user');const assistant=chat.messages.find(message=>message.kind==='assistant');
+  await chat.fromView({type:'copyMessage',messageId:user.id});
+  assert.deepEqual(f.clipboard,['Copy this exact prompt']);
+  assert.ok(f.posted.some(message=>message.type==='messageCopied'&&message.messageId===user.id));
+  await chat.fromView({type:'copyMessage',messageId:assistant.id});
+  assert.deepEqual(f.clipboard,['Copy this exact prompt']);
+ }finally{await f.cleanup();}
+});
 it('continues Codex → Claude → Codex and restores the common history after reopening',async()=>{
  const f=await fixture();try{
   const chat=f.create();await wait(()=>!chat.initializing);

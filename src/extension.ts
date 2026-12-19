@@ -13,6 +13,7 @@ import { NativeAction, codexSkills, installedPlugins, claudeCommands, claudeProm
 import { adapters, agentDescriptors, registerAgent, AgentChatApi } from './agents';
 import { ConversationStore, Conversation, ChatMessage, Provider, importedId, newConversation, transferContext, exportConversation, importConversation } from './conversations';
 import { claudeSdk, claudeSessions, claudeMessages, readClaudeSession } from './claude';
+import { createGeminiAdapter } from './gemini';
 import { localization, language, t } from './i18n';
 import * as vscode from 'vscode';
 import { ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
@@ -130,11 +131,12 @@ function webviewHtml(webview: vscode.Webview, context: vscode.ExtensionContext, 
   const nonce = crypto.randomBytes(16).toString('base64');
   const css = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'view.css'));
   const localeScript = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'i18n.js'));
-  const providerIcons = Object.fromEntries(['codex', 'claude'].map(provider => [provider, webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'resources', 'providers', provider + '.svg')).toString()]));
+  const promptHistoryScript = script === 'view.js' ? webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'promptHistory.js')) : undefined;
+  const providerIcons = Object.fromEntries(['codex', 'claude', 'gemini'].map(provider => [provider, webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'resources', 'providers', provider + '.svg')).toString()]));
   const agentRelayLogo = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'resources', 'logo', 'agent-relay-logo.png')).toString();
   const initialLocale = JSON.stringify(localization()).replace(/</g, '\\u003c');
   const js = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', script));
-  return `<!doctype html><html lang="${localization().language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';"><link rel="stylesheet" href="${css}"></head><body class="${script === 'sessions.js' ? 'sidebar' : 'chat'}"><main id="app"></main><script nonce="${nonce}">window.initialLocalization=${initialLocale};window.agentRelayLogo=${JSON.stringify(agentRelayLogo).replace(/</g, '\\u003c')};window.providerIcons=${JSON.stringify(providerIcons).replace(/</g, '\\u003c')};</script><script nonce="${nonce}" src="${localeScript}"></script><script nonce="${nonce}" src="${js}"></script></body></html>`;
+  return `<!doctype html><html lang="${localization().language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';"><link rel="stylesheet" href="${css}"></head><body class="${script === 'sessions.js' ? 'sidebar' : 'chat'}"><main id="app"></main><script nonce="${nonce}">window.initialLocalization=${initialLocale};window.agentRelayLogo=${JSON.stringify(agentRelayLogo).replace(/</g, '\\u003c')};window.providerIcons=${JSON.stringify(providerIcons).replace(/</g, '\\u003c')};</script><script nonce="${nonce}" src="${localeScript}"></script>${promptHistoryScript ? `<script nonce="${nonce}" src="${promptHistoryScript}"></script>` : ''}<script nonce="${nonce}" src="${js}"></script></body></html>`;
 }
 
 class SessionsView implements vscode.WebviewViewProvider {
@@ -743,6 +745,12 @@ class ChatPanel {
           return selected ? [{ path: file.path, ...selected }] : [];
         });
         await this.send(String(message.text || '').trim(), files);
+      }
+      if (message.type === 'copyMessage' && typeof message.messageId === 'string') {
+        const source = this.messages.find(item => item.id === message.messageId && item.kind === 'user');
+        if (!source) throw new Error(t('ui.message_unavailable'));
+        await vscode.env.clipboard.writeText(source.text);
+        this.post({ type: 'messageCopied', messageId: source.id });
       }
       if (message.type === 'new') await vscode.commands.executeCommand('codexConversation.newChat');
       if (message.type === 'loadAgentActions') await this.loadAgentActions(message.refresh === true);
@@ -1530,6 +1538,8 @@ export function activate(context: vscode.ExtensionContext): AgentChatApi {
     id => byThread.get(id)?.panel.dispose(),
     value => { void context.globalState.update(reasoningModeKey, value); for (const chat of chats) chat.setReasoningMode(value); },
     value => { void context.globalState.update(showAnswerDotsKey, value); for (const chat of chats) chat.setShowAnswerDots(value); });
+  context.subscriptions.push(registerAgent(createGeminiAdapter(() => vscode.workspace.getConfiguration('codexConversation').get<string>('geminiExecutable', 'gemini').trim() || 'gemini'),
+    () => { sessions.updateLanguage(); for (const chat of chats) chat.refreshAgents(); }));
   context.subscriptions.push(sessions, vscode.window.registerWebviewViewProvider('codexConversation.view', sessions));
   context.subscriptions.push(vscode.commands.registerCommand('codexConversation.newChat', newChat));
   context.subscriptions.push(vscode.commands.registerCommand('codexConversation.open', () => vscode.commands.executeCommand('codexConversation.view.focus')));

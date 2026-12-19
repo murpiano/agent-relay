@@ -15,14 +15,15 @@ export interface NativeAgentIntegration {
 const integrations = new Map<string, NativeAgentIntegration>();
 const builtins = [
   { id: 'codex', label: 'Codex', extensionId: 'openai.chatgpt' },
-  { id: 'claude', label: 'Claude Code', extensionId: 'anthropic.claude-code' }
+  { id: 'claude', label: 'Claude Code', extensionId: 'anthropic.claude-code' },
+  { id: 'gemini', label: 'Gemini CLI', extensionId: '' }
 ];
 let storage: vscode.Memento;
 const disabledKey = 'codexConversation.disabledAgents';
 const enabledKey = 'codexConversation.connectedAgents';
 export function initializeConnectedAgents(state: vscode.Memento): void { storage = state; }
 export function availableAgents() {
-  return [...builtins, ...integrations.values()].filter(agent => !!vscode.extensions.getExtension(agent.extensionId));
+  return [...builtins, ...integrations.values()].filter(agent => agent.id === 'gemini' || !!vscode.extensions.getExtension(agent.extensionId));
 }
 export function connectedAgents() {
   const enabled = storage?.get<string[]>(enabledKey) ?? ['codex', 'claude'];
@@ -52,6 +53,10 @@ export function registerNativeAgent(agent: NativeAgentIntegration, changed: () =
 export async function configureAgent(id: string): Promise<void> {
   const agent = availableAgents().find(agent => agent.id === id);
   if (!agent) throw new Error(t('ui.agent_unavailable'));
+  if (id === 'gemini') {
+    await vscode.commands.executeCommand('workbench.action.openSettings', '@id:codexConversation.geminiExecutable');
+    return;
+  }
   const integration = integrations.get(id);
   if (integration?.configure) await integration.configure();
   else await vscode.commands.executeCommand('workbench.action.openSettings', '@ext:' + agent.extensionId);

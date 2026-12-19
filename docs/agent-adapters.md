@@ -1,6 +1,6 @@
 # Agent adapters
 
-Agent Chat exposes API version 1 to other VS Code extensions running in the same extension host. Built-in agents are Codex and Claude Code. An adapter adds another entry to the agent selector; it owns authentication and translates the agent's protocol into a small stream of events.
+Agent Chat exposes API version 1 to other VS Code extensions running in the same extension host. Built-in agents are Codex, Claude Code, and Gemini CLI. An adapter adds another entry to the agent selector; it owns authentication and translates the agent's protocol into a small stream of events.
 
 ## Register an agent
 
@@ -34,7 +34,9 @@ exports.activate = async function (context) {
 };
 ```
 
-IDs must match `[a-z][a-z0-9.-]{1,63}`. `codex` and `claude` are reserved. Duplicate registrations fail. Keep the ID stable across upgrades: shared conversations use it to identify native sessions. Disposing the registration removes the agent from the selector without deleting its conversations. A conversation whose adapter is unavailable can still switch to another agent.
+IDs must match `[a-z][a-z0-9.-]{1,63}`. `codex`, `claude`, and `gemini` are reserved. Duplicate registrations fail. Keep the ID stable across upgrades: shared conversations use it to identify native sessions. Disposing the registration removes the agent from the selector without deleting its conversations. A conversation whose adapter is unavailable can still switch to another agent.
+
+The built-in Gemini adapter invokes the configured Gemini CLI with `--output-format stream-json`, resumes the adapter's saved Gemini session ID, and reads the prompt from stdin. Gemini CLI authentication and tools remain under Gemini's control. Agent Relay maps `ask`, `approve`, and `full` to Gemini's `default`, `auto_edit`, and `yolo` approval modes respectively. It does not import pre-existing interactive Gemini CLI sessions.
 
 The complete TypeScript contract is in [src/agents.ts](../src/agents.ts).
 

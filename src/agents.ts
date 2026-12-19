@@ -40,7 +40,7 @@ export function agentDescriptors(): { id: string; label: string }[] {
   return [{ id: 'codex', label: 'Codex' }, { id: 'claude', label: 'Claude' }, ...[...adapters.values()].map(({ id, label }) => ({ id, label }))];
 }
 export function registerAgent(adapter: AgentAdapter, changed = () => {}): { dispose(): void } {
-  if (!adapter || !/^[a-z][a-z0-9.-]{1,63}$/.test(adapter.id) || ['codex', 'claude'].includes(adapter.id)) throw new Error('Invalid or reserved agent ID');
+  if (!adapter || !/^[a-z][a-z0-9.-]{1,63}$/.test(adapter.id) || ['codex', 'claude', 'gemini'].includes(adapter.id)) throw new Error('Invalid or reserved agent ID');
   if (adapters.has(adapter.id)) throw new Error('Agent already registered: ' + adapter.id);
   if (typeof adapter.label !== 'string' || !adapter.label.trim() || typeof adapter.run !== 'function') throw new Error('An agent needs a label and run()');
   const registered = { ...adapter, models: adapter.models?.map(model => ({ ...model })) };
