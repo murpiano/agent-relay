@@ -1,72 +1,74 @@
 <h1><img src="resources/logo/agent-relay-logo.png" alt="" width="48" valign="middle"> Agent Relay</h1>
 
-<p><img src="docs/sessions-en.png" alt="Agent Relay sessions and agent chooser" width="49.6%"><img src="docs/screenshot-gap.png" width="4" height="1" alt=""><img src="docs/settings-readme.png" alt="Agent Relay language and agent settings" width="49.6%"></p>
+Русский&emsp;[English](README.en.md)
+
+<p><img src="docs/sessions-ru.png" alt="Сессии Agent Relay и выбор агента" width="49.6%"><img src="docs/screenshot-gap.png" width="4" height="1" alt=""><img src="docs/settings-readme-ru.png" alt="Настройки языка и агентов Agent Relay" width="49.6%"></p>
 
 ---
 
-Agent Relay keeps your coding conversations in one sidebar in desktop VS Code on Windows with WSL. Open native agent tabs, connect installed CLI agents or API providers, and continue conversations with shared text context.
+Agent Relay собирает чаты с агентами для разработки в одной боковой панели настольного VS Code на Windows с WSL. Открывайте вкладки агентов, подключайте установленные CLI или API и продолжайте работу с общим текстовым контекстом.
 
 [![CI](https://github.com/murpiano/agent-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/murpiano/agent-relay/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/murpiano/agent-relay)](https://github.com/murpiano/agent-relay/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
-[Download](https://github.com/murpiano/agent-relay/releases/latest)&emsp;[Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui)
+[Скачать](https://github.com/murpiano/agent-relay/releases/latest)&emsp;[Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui)
 
-[What you can do](#what-you-can-do)&emsp;[Install](#install)&emsp;[Rough edges](#rough-edges)
+[Возможности](#возможности)&emsp;[Установка](#установка)&emsp;[Ограничения](#ограничения)
 
-## What you can do
+## Возможности
 
-Browse and search native and saved conversations, filter by workspace, and organize supported chats into folders. Click the Agent Relay logo beside a chat to choose an agent.
+Просматривайте и ищите исходные и сохранённые чаты, фильтруйте их по рабочему пространству и собирайте поддерживаемые чаты в папки. Нажмите логотип Agent Relay рядом с чатом, чтобы выбрать агента.
 
-- **Native tabs:** Open Codex and Claude Code with their original controls. Link their sessions to share finished text answers before the next prompt.
-- **CLI chats:** Use Gemini CLI, Kimi Code CLI, Grok CLI, or configure another installed command-line agent. Gemini resumes sessions created by Agent Relay; other CLI connections receive the visible conversation as text on each turn.
-- **API connections:** Add Gemini, Kimi, Grok, DeepSeek, OpenRouter, Ollama, or another OpenAI-compatible endpoint. Load models from the provider or enter their IDs, and choose which ones appear in the chat picker.
-- **Files and allowances:** Press **Ctrl+Shift+F** or the header **+** to stage files, check remaining allowances when available, and open supported native account screens with **Detail**.
+- **Вкладки расширений:** открывайте Codex и Claude Code с их собственными элементами управления. Связывайте сессии, чтобы передавать завершённые текстовые ответы перед следующим запросом.
+- **CLI-чаты:** подключайте Gemini CLI, Kimi Code CLI, Grok CLI или другой установленный консольный агент. Gemini продолжает сессии, созданные Agent Relay; остальные CLI-подключения получают видимую переписку текстом при каждом запросе.
+- **API-подключения:** добавляйте Gemini, Kimi, Grok, DeepSeek, OpenRouter, Ollama или другой OpenAI-совместимый endpoint. Загружайте список моделей у провайдера или вводите их идентификаторы и выбирайте доступные в чате модели.
+- **Файлы и лимиты:** нажмите **Ctrl+Shift+F** или **+** в заголовке, чтобы подготовить файлы. Смотрите остаток доступных лимитов и открывайте поддерживаемые экраны аккаунтов кнопкой подробностей (**Detail** в английском интерфейсе).
 
-Choose English or Russian for Agent Relay. Native agents and API providers keep their own accounts, capabilities and charges.
+В Agent Relay доступны русский и английский языки. У расширений агентов и API-провайдеров остаются собственные аккаунты, возможности и тарифы.
 
-## How it works
+## Как это работает
 
-### Native conversations and shared context
+### Чаты расширений и общий контекст
 
-`src/extension.ts` reads local conversation history and opens the selected session in its native extension. Switching to the other native agent creates or opens a linked session. The original conversation remains available.
+`src/extension.ts` читает локальную историю и открывает выбранную сессию в исходном расширении. Переключение на другого встроенного агента создаёт или открывает связанную сессию. Исходный чат остаётся доступен.
 
-Shared context uses hooks managed by `src/contextSetup.ts` and the session links in `src/nativeContext.ts`. Review the hook notice, approve the Codex commands through **/hooks** when requested, and reopen the paired sessions. Finished text exchanges are supplied before the next prompt. An answer still being generated is not yet shared. The two tabs keep their own visible messages, tools, files, permissions and private memory; they are not identical copies of one transcript.
+Общий контекст использует хуки из `src/contextSetup.ts` и связи сессий из `src/nativeContext.ts`. Прочитайте уведомление о хуках, при запросе разрешите команды Codex через **/hooks** и заново откройте связанные сессии. Завершённые текстовые обмены передаются перед следующим запросом; ещё генерируемый ответ не передаётся. У каждой вкладки остаются собственные видимые сообщения, инструменты, файлы, разрешения и закрытая память. Вкладки не являются одинаковыми копиями одной переписки.
 
-### Files and connections
+### Файлы и подключения
 
-`src/resources.ts` stages files in **`.AGENT_RELAY` in the current workspace**, not a chat-specific cloud store. Originals are preserved; conflicting filenames receive a suffix. Open that folder from the native agent's attachment picker. Image paste uses the Windows clipboard. Reopening a chat in another repository does not move its staged files there.
+`src/resources.ts` подготавливает файлы в **`.AGENT_RELAY` текущего рабочего пространства**, а не в облачном хранилище чата. Оригиналы сохраняются, при совпадении имён добавляется суффикс. Открывайте эту папку через выбор вложений в расширении агента. Вставка изображений использует буфер обмена Windows. Открытие чата в другом репозитории не переносит туда подготовленные файлы.
 
-`src/gemini.ts` runs the configured Gemini CLI executable in headless streaming mode. The CLI supplies authentication and tool execution; Agent Relay maps its permission setting to Gemini's approval modes. Set `codexConversation.geminiExecutable` if `gemini` is not on PATH. Existing Gemini session history is not imported.
+`src/gemini.ts` запускает выбранный исполняемый файл Gemini CLI в потоковом режиме без интерфейса. CLI обеспечивает авторизацию и выполнение инструментов; Agent Relay сопоставляет свою настройку разрешений с режимами подтверждения Gemini. Если `gemini` нет в PATH, задайте `codexConversation.geminiExecutable`. Существующая история сессий Gemini не импортируется.
 
-Other CLI connections use an executable and a JSON array of arguments. They receive visible conversation text and local attachment paths through standard input or the `{prompt}` / `{promptFile}` argument placeholders, then return a plain-text answer. Sign in through the CLI itself; do not put credentials in its arguments. **Ask** requires approval for the entire invocation, and **Full access** skips that approval. The CLI controls its own tools; Agent Relay does not review individual actions inside that invocation.
+Другие CLI-подключения используют исполняемый файл и JSON-массив аргументов. Видимая переписка и локальные пути вложений передаются через стандартный ввод или подстановки `{prompt}` / `{promptFile}`, а результат возвращается обычным текстом. Авторизуйтесь в самом CLI; не помещайте учётные данные в аргументы. **Ask** требует подтверждения всего запуска, **Full access** пропускает это подтверждение. CLI самостоятельно управляет своими инструментами; Agent Relay не проверяет отдельные действия внутри запуска.
 
-`src/apiAgents.ts` uses VS Code SecretStorage for API keys and sends requests to the configured endpoint. Generic API connections support messages and attachments without file-editing or terminal tools. The dedicated DeepSeek connection also supports workspace tools with permission controls. Local Ollama can work without a cloud account. The selected provider determines network requirements, supported formats and charges.
+`src/apiAgents.ts` хранит ключи в VS Code SecretStorage и отправляет запросы на выбранный endpoint. Универсальные API-подключения поддерживают сообщения и вложения без инструментов редактирования файлов и терминала. Отдельное подключение DeepSeek также поддерживает инструменты рабочего пространства с управлением разрешениями. Локальная Ollama может работать без облачного аккаунта. Требования к сети, форматы и стоимость определяет провайдер.
 
-### Usage and native settings
+### Лимиты и настройки расширений
 
-`src/usage.ts` normalizes provider values for the sidebar, which shows remaining allowance, not usage consumed. **–** means the provider has no applicable window or has not supplied a value. OpenRouter reports the available API-key budget in USD when configured; it is not a token estimate or necessarily the total account balance. Unsupported providers show **–**.
+`src/usage.ts` приводит данные провайдеров к единому виду. Панель показывает оставшийся лимит, а не потраченный объём. **–** означает отсутствие подходящего периода лимита или данных от провайдера. OpenRouter показывает доступный бюджет API-ключа в USD, если он задан; это не оценка токенов и не обязательно полный баланс аккаунта. Для неподдерживаемых провайдеров отображается **–**.
 
-**Detail** opens native Codex settings or Claude's account interface on supported versions. `src/nativeCompatibility.ts` adds compatibility commands to recognized native-extension builds with rollback backups; unknown versions fall back to their standard VS Code settings. Native-extension updates can require a compatibility update. Agent Relay is developed independently of OpenAI and Anthropic.
+Кнопка подробностей (**Detail**) открывает настройки Codex или экран аккаунта Claude на поддерживаемых версиях. `src/nativeCompatibility.ts` добавляет команды совместимости в распознанные сборки расширений, сохраняя резервные копии для отката. Для неизвестных версий открываются стандартные настройки VS Code. Обновление расширения может потребовать обновления совместимости. Agent Relay разрабатывается независимо от OpenAI и Anthropic.
 
-## Install
+## Установка
 
-[Download](https://github.com/murpiano/agent-relay/releases/latest)
+[Скачать](https://github.com/murpiano/agent-relay/releases/latest)
 
-### For users
+### Для пользователей
 
-1. Install [Agent Relay from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui), or download the VSIX and use **Extensions: Install from VSIX…**.
-2. Open **Settings → Agents → Add agent** and choose a native integration, an installed CLI, or an API provider. For native tabs, install and sign in to [Codex](https://marketplace.visualstudio.com/items?itemName=openai.chatgpt) or [Claude Code](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code). For Gemini, Kimi or Grok CLI, install and authenticate the CLI in the same workspace environment; set `codexConversation.geminiExecutable` for Gemini if needed. In a WSL workspace, install the workspace extensions and CLI in WSL. API connections use the provider's API key; local servers may work without one.
-3. Open a trusted workspace and select Agent Relay in the activity bar. Choose **New session**, or click the logo beside an existing conversation and select an agent.
-4. After updating, run **Developer: Reload Window** if the old interface remains visible.
+1. Установите [Agent Relay из Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=murpiano.codex-claude-ui) либо скачайте VSIX и выполните **Extensions: Install from VSIX…**.
+2. Откройте настройки, раздел агентов и добавление агента (**Settings → Agents → Add agent** в английском интерфейсе). Выберите расширение, установленный CLI или API-провайдера. Для вкладок расширений установите [Codex](https://marketplace.visualstudio.com/items?itemName=openai.chatgpt) или [Claude Code](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code) и авторизуйтесь. Для Gemini, Kimi или Grok CLI установите CLI и войдите в аккаунт в той же среде рабочего пространства; при необходимости задайте `codexConversation.geminiExecutable`. Для рабочего пространства WSL расширения и CLI устанавливаются в WSL. Для API нужен ключ провайдера; локальные серверы могут работать без ключа.
+3. Откройте доверенное рабочее пространство и выберите Agent Relay на панели действий. Создайте новую сессию (**New session**) либо нажмите логотип рядом с существующим чатом и выберите агента.
+4. Если после обновления остался прежний интерфейс, выполните **Developer: Reload Window**.
 
-The same VSIX supports installation with or without internet; using a cloud agent still needs its connection. Marketplace installations update through VS Code. Offline installations update by installing a newer VSIX. The technical extension ID remains **`murpiano.codex-claude-ui`**, preserving existing installations and settings.
+Один VSIX подходит для установки с интернетом и без него; облачному агенту всё равно нужна сеть. Установка из Marketplace обновляется через VS Code, офлайн-установка – установкой нового VSIX. Технический идентификатор расширения остаётся **`murpiano.codex-claude-ui`**, поэтому существующие установки и настройки сохраняются.
 
-Uninstall through the Extensions view. Native chats and staged files remain on disk. Disabling or removing an agent in Agent Relay does not delete its conversations. Shared-context hooks and native compatibility backups are not removed automatically.
+Удаление выполняется через список расширений. Чаты исходных агентов и подготовленные файлы остаются на диске. Отключение или удаление агента из Agent Relay не удаляет его переписку. Хуки общего контекста и резервные копии совместимости автоматически не удаляются.
 
-### For developers
+### Для разработчиков
 
-Requires Node.js 24 and npm.
+Нужны Node.js 24 и npm.
 
 ```bash
 git clone https://github.com/murpiano/agent-relay.git
@@ -75,41 +77,41 @@ npm ci
 npm run package
 ```
 
-Compiled code is written to `dist/`; the VSIX is written to the project root.
+Скомпилированный код помещается в `dist/`, VSIX – в корень проекта.
 
-## System access
+## Доступ к системе
 
-| What it touches | Why |
+| Объект доступа | Назначение |
 |---|---|
-| Workspace files | Stages selected files in `.AGENT_RELAY` when you add them to a chat. |
-| VS Code extension storage | Saves Agent Relay conversations and settings on the workspace host. |
-| VS Code SecretStorage | Stores keys for configured API connections. |
-| Network | Sends prompts and attachments to the selected API endpoint; native agents use their own connections. |
-| Native extension files | Adds compatibility commands to recognized builds when opening supported account details, with rollback backups. |
-| CLI processes | Runs the configured executable in the workspace; the CLI uses its own account and tool permissions. |
+| Файлы рабочего пространства | Подготовка выбранных вложений в `.AGENT_RELAY` при добавлении в чат |
+| Хранилище расширений VS Code | Сохранение чатов и настроек Agent Relay на хосте рабочего пространства |
+| VS Code SecretStorage | Хранение ключей API-подключений |
+| Сеть | Отправка запросов и вложений выбранному API; расширения агентов используют собственные подключения |
+| Файлы расширений агентов | Добавление команд совместимости в распознанные сборки для открытия данных аккаунта, с резервными копиями для отката |
+| Процессы CLI | Запуск выбранной программы в рабочем пространстве; CLI использует свой аккаунт и разрешения инструментов |
 
-## Requirements
+## Требования
 
-VS Code 1.94 or newer and a trusted local filesystem workspace. Windows with Remote WSL is the verified working environment; browser-only VS Code is unsupported. Native agents require their own installed extension and authentication. Codex needs a CLI with `app-server` support. Shared-context hooks need Node.js on the workspace host. The Windows file picker requires PowerShell, and WSL path conversion uses `wslpath`.
+VS Code 1.94 или новее и доверенное рабочее пространство с локальной файловой системой. Проверенная среда – Windows с Remote WSL; браузерный VS Code не поддерживается. Агентам нужны собственные расширения и авторизация. Codex нужен CLI с поддержкой `app-server`. Хукам общего контекста нужен Node.js на хосте рабочего пространства. Диалог выбора файлов Windows использует PowerShell, преобразование путей WSL – `wslpath`.
 
-## Configuration
+## Настройка
 
-| Setting | Default | Purpose |
+| Параметр | По умолчанию | Назначение |
 |---|---|---|
-| `codexConversation.language` | `auto` | Follow VS Code, or select `en` / `ru` for Agent Relay, including its sidebar title. |
-| `codexConversation.executable` | `codex` | Codex executable; the installed native extension executable is used when available. |
-| `codexConversation.claudeExecutable` | empty | Claude executable override; otherwise use the installed extension executable. |
-| `codexConversation.geminiExecutable` | `gemini` | Gemini CLI executable on the workspace host. |
+| `codexConversation.language` | `auto` | Язык VS Code либо `en` / `ru` для Agent Relay, включая заголовок панели |
+| `codexConversation.executable` | `codex` | Исполняемый файл Codex; при наличии используется файл установленного расширения |
+| `codexConversation.claudeExecutable` | пусто | Переопределение исполняемого файла Claude; иначе используется файл расширения |
+| `codexConversation.geminiExecutable` | `gemini` | Исполняемый файл Gemini CLI на хосте рабочего пространства |
 
-The sidebar gear opens language and agent settings. Codex follows the selected language; Claude follows the VS Code display language. Conversation content and model responses are not translated. Command Palette labels follow VS Code's display language.
+Шестерёнка в панели открывает настройки языка и агентов. Codex следует выбранному языку, Claude – языку интерфейса VS Code. Содержимое чатов и ответы моделей не переводятся. Подписи команд в палитре следуют языку VS Code.
 
-| What | Where |
+| Данные | Расположение |
 |---|---|
-| Staged files | `<workspace>/.AGENT_RELAY/` |
-| Saved Agent Relay conversations | VS Code extension global storage on the workspace host, in `conversations/` |
-| API keys | VS Code SecretStorage |
+| Подготовленные вложения | `<workspace>/.AGENT_RELAY/` |
+| Сохранённые чаты Agent Relay | Глобальное хранилище расширения на хосте рабочего пространства, каталог `conversations/` |
+| API-ключи | VS Code SecretStorage |
 
-## Testing
+## Проверка
 
 ```bash
 npm run check
@@ -119,16 +121,16 @@ npm run package
 npm audit --omit=dev
 ```
 
-CI checks types, browser-script syntax, translations, conversation persistence, shared-context handling, usage normalization and packaging. Browser checks cover the sidebar and settings in English and Russian. Authenticated Claude inference is not covered by the current end-to-end verification.
+CI проверяет типы, синтаксис браузерных скриптов, переводы, сохранение чатов, общий контекст, нормализацию лимитов и упаковку. Браузерные проверки охватывают панель и настройки на русском и английском. Получение ответа от авторизованного Claude текущей сквозной проверкой не покрыто.
 
-## Rough edges
+## Ограничения
 
-- Shared context transfers finished text, not live token streams, hidden reasoning, native tool state or attachments between tabs. It depends on trusted hooks in both agents.
-- Native-extension updates can change commands, history formats and account screens. Compatibility currently covers Codex 26.1007/26.1021 and Claude Code 2.1.346/2.1.347.
-- An OpenAI-compatible endpoint does not imply a compatible balance API. Unavailable limits display **–**.
-- CLI presets require a compatible, installed CLI. Custom CLI connections return plain text and replay visible history; they do not import the CLI's existing sessions or expose its individual permission prompts.
-- File formats and image-paste behavior depend on the receiving agent. Staged files stay in the workspace where they were added.
-- Chat exports and transferred history can contain project information. Review them before sharing with another provider.
+- Общий контекст передаёт завершённый текст, а не поток токенов, скрытые рассуждения, состояние инструментов или вложения между вкладками. Он зависит от доверенных хуков обоих агентов.
+- Обновления расширений могут менять команды, форматы истории и экраны аккаунтов. Совместимость сейчас охватывает Codex 26.1007/26.1021 и Claude Code 2.1.346/2.1.347.
+- OpenAI-совместимый endpoint не гарантирует совместимый API баланса. Недоступные лимиты отображаются как **–**.
+- CLI-пресетам нужен совместимый установленный CLI. Пользовательские CLI-подключения возвращают обычный текст и повторно передают видимую историю; они не импортируют прежние сессии CLI и не показывают его отдельные запросы разрешений.
+- Форматы файлов и вставка изображений зависят от получающего агента. Подготовленные файлы остаются в рабочем пространстве, куда были добавлены.
+- Экспорт и передаваемая история могут содержать сведения о проекте. Проверьте их перед передачей другому провайдеру.
 
 ---
 
