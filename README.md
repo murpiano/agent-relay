@@ -123,7 +123,6 @@ CI checks types, browser-script syntax, translations, conversation persistence, 
 
 ## Rough edges
 
-- Experimental software. Native Windows and macOS have not been verified for this release.
 - Shared context transfers finished text, not live token streams, hidden reasoning, native tool state or attachments between tabs. It depends on trusted hooks in both agents.
 - Native-extension updates can change commands, history formats and account screens. Compatibility currently covers Codex 26.1007/26.1021 and Claude Code 2.1.346/2.1.347.
 - An OpenAI-compatible endpoint does not imply a compatible balance API. Unavailable limits display **–**.
