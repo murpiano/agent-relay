@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { AgentAdapter, AgentEvent, AgentRequest, adapters, registerAgent } from './agents';
 import { t } from './i18n';
 import { runDeepSeek } from './deepseek';
+import { apiPresets } from './apiPresets';
 
 export type ApiConnection = { id: string; label: string; baseUrl: string; enabled: boolean; providerType?: 'deepseek'; modelsRevision?: number; models: { id: string; label: string; enabled: boolean }[] };
 const key = 'codexConversation.apiConnections';
@@ -60,24 +61,28 @@ async function fetchJson(baseUrl: string, route: string, token: string | undefin
   // Never expose arbitrary server error bodies or authorization headers in notifications.
   return response.json();
 }
-export async function configureApiConnection(id?: string): Promise<void> {
+export async function configureApiConnection(id?: string, presetId?: string): Promise<void> {
   const old = apiConnections().find(item => item.id === id);
-  const label = await vscode.window.showInputBox({ title: t('ui.api_setup'), prompt: t('ui.api_name'), value: old?.label || '', ignoreFocusOut: true, validateInput: value => value.trim() ? undefined : t('ui.api_required') });
+  const preset = apiPresets.find(item => item.id === presetId);
+  const label = await vscode.window.showInputBox({ title: t('ui.api_setup'), prompt: t('ui.api_name'), value: old?.label || preset?.label || '', ignoreFocusOut: true, validateInput: value => value.trim() ? undefined : t('ui.api_required') });
   if (label === undefined) return;
-  const baseUrl = await vscode.window.showInputBox({ title: t('ui.api_setup'), prompt: t('ui.api_url'), value: old?.baseUrl || 'https://openrouter.ai/api/v1', ignoreFocusOut: true,
+  const baseUrl = await vscode.window.showInputBox({ title: t('ui.api_setup'), prompt: t('ui.api_url'), value: old?.baseUrl || preset?.baseUrl || 'https://openrouter.ai/api/v1', ignoreFocusOut: true,
     validateInput: value => { try { validateBaseUrl(value); return undefined; } catch { return t('ui.api_invalid_url'); } } });
   if (baseUrl === undefined) return;
   const token = await vscode.window.showInputBox({ title: t('ui.api_setup'), prompt: t(old ? 'ui.api_key_edit' : 'ui.api_key'), password: true, ignoreFocusOut: true });
   if (token === undefined) return;
   const connectionId = old?.id || 'api-' + randomUUID();
   const savedToken = old ? await context.secrets.get('api-agent:' + old.id) : undefined;
-  const effectiveToken = token || (old?.baseUrl === validateBaseUrl(baseUrl) ? savedToken : undefined);
-  const mode = await vscode.window.showQuickPick([{ label: t('ui.api_models_manual'), value: 'manual' }, { label: t('ui.api_models_fetch'), value: 'fetch' }], { title: t('ui.api_setup') });
+  const effectiveToken = token.trim() || (old?.baseUrl === validateBaseUrl(baseUrl) ? savedToken : undefined);
+  const methods = [{ label: t('ui.api_models_manual'), value: 'manual' }, { label: t('ui.api_models_fetch'), value: 'fetch' }];
+  const mode = await vscode.window.showQuickPick(preset ? methods.reverse() : methods, { title: t('ui.api_setup') });
   if (!mode) return;
   let models: ApiConnection['models'];
   if (mode.value === 'fetch') {
-    const response = await fetchJson(baseUrl, '/models', effectiveToken, AbortSignal.timeout(20000));
-    const ids = [...new Set<string>((response.data || []).map((item: any) => item.id).filter((value: unknown) => typeof value === 'string' && value))];
+    let response: any;
+    try { response = await fetchJson(baseUrl, '/models', effectiveToken, AbortSignal.timeout(20000)); }
+    catch { throw new Error(t('ui.api_models_failed')); }
+    const ids = [...new Set<string>((Array.isArray(response.data) ? response.data : []).map((item: any) => item?.id).filter((value: unknown) => typeof value === 'string' && value))].sort();
     if (!ids.length) throw new Error(t('ui.models_unavailable'));
     const selected = await vscode.window.showQuickPick(ids.map(id => ({ label: id, picked: old?.models.some(model => model.id === id) || false })), { title: t('ui.choose_model'), canPickMany: true });
     if (!selected?.length) return;

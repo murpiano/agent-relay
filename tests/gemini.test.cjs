@@ -1,10 +1,22 @@
 const { it } = require('node:test');
 const assert = require('node:assert/strict');
 const { geminiArguments, geminiEvents } = require('../dist/gemini');
-const { registerAgent } = require('../dist/agents');
+const { registerAgent, registerBuiltinAgent, adapters } = require('../dist/agents');
+const { createGeminiAdapter } = require('../dist/gemini');
 
 it('reserves the built-in Gemini adapter ID', () => {
   assert.throws(() => registerAgent({ id: 'gemini', label: 'Duplicate', run: async function* () {} }), /reserved agent ID/);
+});
+
+it('registers the actual built-in Gemini adapter without allowing duplicate registrations', () => {
+  const adapter = createGeminiAdapter(() => 'gemini');
+  const registration = registerBuiltinAgent(adapter);
+  try {
+    assert.equal(adapters.get('gemini').label, 'Gemini CLI');
+    assert.throws(() => registerBuiltinAgent(adapter), /already registered/);
+    assert.throws(() => registerAgent(adapter), /reserved agent ID/);
+  } finally { registration.dispose(); }
+  assert.equal(adapters.has('gemini'), false);
 });
 
 it('builds safe Gemini CLI arguments for approval mode, model choice, and session resume', () => {

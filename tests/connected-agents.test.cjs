@@ -19,4 +19,10 @@ it('offers Gemini CLI in Add Agent and connects it after opening its executable 
  assert.ok(picks.some(item=>item.id==='gemini'));
  assert.deepEqual(commands,[['workbench.action.openSettings','@id:codexConversation.geminiExecutable']]);
  assert.deepEqual(Array.from(exports.connectedAgents(),agent=>agent.id),['codex','claude','gemini']);
+ const presets=require('../dist/apiPresets').apiPresets;
+ const calls=[];
+ for(const preset of presets){selected=preset.id;await exports.addConnectedAgent(async id=>calls.push(id),undefined,false,presets);}
+ assert.deepEqual(calls,presets.map(preset=>preset.id));
+ assert.deepEqual(Array.from(exports.connectedAgents(),agent=>agent.id),['codex','claude','gemini']);
+ selected='api';await exports.addConnectedAgent(async id=>calls.push(id),undefined,false,presets);assert.equal(calls.at(-1),undefined);
 });

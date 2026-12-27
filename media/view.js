@@ -134,7 +134,10 @@
     ['approve',t('ui.approve_for_me'),t('ui.deepseek_approve_detail')],
     ['full',t('ui.full_access'),t('ui.deepseek_full_detail')]
   ];
-  const activePermissionOptions=()=>state.provider==='api-deepseek'?deepseekPermissionOptions():permissionOptions();
+  const activePermissionOptions=()=>state.provider.startsWith('cli-')?[
+    ['ask',t('ui.ask_for_approval'),t('ui.cli_permission')],
+    ['full',t('ui.full_access'),t('ui.cli_full_detail')]
+  ]:state.provider==='api-deepseek'?deepseekPermissionOptions():permissionOptions();
   function choosePermission(mode){state.permissionMode=mode;state.menu=null;state.confirmFullAccess=false;persist();vscode.postMessage({type:'setPermissionMode',mode});render();}
   function permissionsMenu(){const menu=el('div','popMenu permissionsMenu');menu.setAttribute('role','menu');menu.append(el('div','menuHeading',t('ui.agent_permissions')));
     for(const [mode,label,detail] of activePermissionOptions()){const row=button('permissionOption'+(state.permissionMode===mode?' selected':''),'',label,()=>{if(['full','bypassPermissions'].includes(mode)&&state.permissionMode!==mode){state.menu=null;state.confirmFullAccess=true;render();return;}choosePermission(mode);});row.setAttribute('role','menuitemradio');row.setAttribute('aria-checked',String(state.permissionMode===mode));const copy=el('span','permissionCopy');copy.append(el('strong','',label),el('small','',detail));row.append(copy,el('span','permissionCheck',state.permissionMode===mode?'✓':''));menu.append(row);}return menu;
@@ -155,7 +158,8 @@
   function renderQuestion(question){
     const card=el('section','pending');card.setAttribute('role','group');
     if(question.type==='approval'){
-      card.append(el('div','pendingTitle',t("ui.approval_required")),el('div','pendingQuestion',question.title==='Run command?'?t("ui.run_command"):t("ui.apply_file_changes")));
+      card.append(el('div','pendingTitle',t("ui.approval_required")),el('div','pendingQuestion',question.title==='Run command?'?t("ui.run_command"):question.title||t("ui.apply_file_changes")));
+      if(question.summary)card.append(el('div','approvalSummary',question.summary));
       if(question.detail){const detail=String(question.detail);const firstLine=detail.split('\n').find(line=>line.trim())||detail;card.append(el('div','approvalSummary',firstLine.length>160?firstLine.slice(0,157)+'…':firstLine));const full=el('details','approvalMore');full.append(el('summary','',t("ui.show_full_command")),el('pre','approvalDetail',detail));card.append(full);}
       const actions=el('div','pendingActions');const decisions=question.availableDecisions||['decline','accept'];
       if(decisions.includes('decline'))actions.append(button('smallButton',t("ui.decline"),t("ui.decline_action"),()=>resolveQuestion(question,{decision:'decline'})));

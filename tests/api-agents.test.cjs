@@ -60,3 +60,16 @@ it('makes Pro available for an existing DeepSeek connection',async()=>{
  assert.deepEqual(Array.from(api.apiConnections()[0].models,model=>model.id),['deepseek-flash','deepseek-v4-pro']);
  assert.deepEqual(Array.from(api.createApiAdapter(api.apiConnections()[0],async()=> 'key').models[1].efforts),['none','low','high','max']);
 });
+
+it('prefills each provider and discovers account models without sending a chat or saving a cancelled setup',async()=>{
+ const presets=require('../dist/apiPresets').apiPresets;
+ const values=new Map(),secrets=new Map(),calls=[];let active,options=[],cancel=false;
+ const vscode={window:{showInputBox:async option=>{options.push(option);return option.password?'  provider-secret  ':option.value;},showQuickPick:async(items,option)=>option.canPickMany?(cancel?undefined:items.slice(0,1)):items.find(item=>item.value==='fetch')}};
+ const exports={};const req=createRequire(path.join(root,'dist/apiAgents.js'));
+ vm.runInNewContext(fs.readFileSync(path.join(root,'dist/apiAgents.js'),'utf8'),{exports,Buffer,TextDecoder,AbortSignal,URL,fetch:async(url,init)=>{calls.push({url,init});return {ok:true,json:async()=>({data:[{id:'current-model'},{id:'current-model'},null]})};},require:n=>n==='vscode'?vscode:n==='./i18n'?{t:k=>k}:n==='./deepseek'?{runDeepSeek:()=>{}}:req(n)});
+ exports.initializeApiAgents({globalState:{get:(k,d)=>values.get(k)??d,update:async(k,v)=>values.set(k,v)},secrets:{get:async k=>secrets.get(k),store:async(k,v)=>secrets.set(k,v),delete:async k=>secrets.delete(k)}});
+ for(active of presets){options=[];await exports.configureApiConnection(undefined,active.id);assert.equal(options[0].value,active.label);assert.equal(options[1].value,active.baseUrl);const connection=exports.apiConnections().at(-1);assert.equal(connection.baseUrl,active.baseUrl);assert.equal(connection.models.length,1);assert.equal(connection.models[0].id,'current-model');assert.equal(secrets.get('api-agent:'+connection.id),'provider-secret');}
+ assert.ok(calls.every(call=>call.url.endsWith('/models')&&call.init.method==='GET'&&!call.init.body));
+ assert.doesNotMatch(JSON.stringify([...values.values()]),/provider-secret/);
+ const before=JSON.stringify([...values.values()]);cancel=true;await exports.configureApiConnection(undefined,presets[0].id);assert.equal(JSON.stringify([...values.values()]),before);assert.equal(secrets.size,presets.length);
+});
