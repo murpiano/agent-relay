@@ -8,6 +8,7 @@
   "command.files": "AgentRelay: Добавить файлы",
   "view.sessions": "Сеансы",
   "claudeExecutable.description": "Путь к Claude Code. Если не задан, используется исполняемый файл расширения Claude Code или claude из PATH.",
+  "geminiExecutable.description": "Путь к исполняемому файлу Gemini CLI.",
   "command.nativeHandoff": "AgentRelay: Продолжить у другого агента",
   "command.importResources": "AgentRelay: Добавить файлы в чат"
 }

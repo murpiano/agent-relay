@@ -15,14 +15,15 @@ export interface NativeAgentIntegration {
 const integrations = new Map<string, NativeAgentIntegration>();
 const builtins = [
   { id: 'codex', label: 'Codex', extensionId: 'openai.chatgpt' },
-  { id: 'claude', label: 'Claude Code', extensionId: 'anthropic.claude-code' }
+  { id: 'claude', label: 'Claude Code', extensionId: 'anthropic.claude-code' },
+  { id: 'gemini', label: 'Gemini CLI', extensionId: '' }
 ];
 let storage: vscode.Memento;
 const disabledKey = 'codexConversation.disabledAgents';
 const enabledKey = 'codexConversation.connectedAgents';
 export function initializeConnectedAgents(state: vscode.Memento): void { storage = state; }
 export function availableAgents() {
-  return [...builtins, ...integrations.values()].filter(agent => !!vscode.extensions.getExtension(agent.extensionId));
+  return [...builtins, ...integrations.values()].filter(agent => agent.id === 'gemini' || !!vscode.extensions.getExtension(agent.extensionId));
 }
 export function connectedAgents() {
   const enabled = storage?.get<string[]>(enabledKey) ?? ['codex', 'claude'];
@@ -52,6 +53,10 @@ export function registerNativeAgent(agent: NativeAgentIntegration, changed: () =
 export async function configureAgent(id: string): Promise<void> {
   const agent = availableAgents().find(agent => agent.id === id);
   if (!agent) throw new Error(t('ui.agent_unavailable'));
+  if (id === 'gemini') {
+    await vscode.commands.executeCommand('workbench.action.openSettings', '@id:codexConversation.geminiExecutable');
+    return;
+  }
   const integration = integrations.get(id);
   if (integration?.configure) await integration.configure();
   else await vscode.commands.executeCommand('workbench.action.openSettings', '@ext:' + agent.extensionId);
@@ -77,13 +82,14 @@ async function applyAgentLanguages(): Promise<void> {
   }
   if (errors.length) throw new Error(errors.join('\n'));
 }
-export async function addConnectedAgent(addApi: () => Promise<void>, addDeepSeek?: () => Promise<void>, hasDeepSeek = false): Promise<void> {
+export async function addConnectedAgent(addApi: (presetId?: string) => Promise<void>, addDeepSeek?: () => Promise<void>, hasDeepSeek = false, presets: readonly { id: string; label: string; description?: string }[] = []): Promise<void> {
   const connected = new Set(connectedAgents().map(agent => agent.id));
   const candidates = availableAgents().filter(agent => !connected.has(agent.id));
-  const selected = await vscode.window.showQuickPick([...candidates, ...(!hasDeepSeek && addDeepSeek ? [{ id: 'deepseek', label: 'DeepSeek', extensionId: '' }] : []), { id: 'api', label: t('ui.api_setup'), extensionId: '' }], { title: t('ui.add_agent'), placeHolder: t('ui.agents_choose') });
+  const selected = await vscode.window.showQuickPick([...candidates, ...(!hasDeepSeek && addDeepSeek ? [{ id: 'deepseek', label: 'DeepSeek', extensionId: '' }] : []), ...presets.map(preset => ({ id: preset.id, label: preset.label, description: preset.description || t('ui.api_connection'), extensionId: '' })), { id: 'api', label: t('ui.api_custom'), extensionId: '' }], { title: t('ui.add_agent'), placeHolder: t('ui.agents_choose') });
   if (!selected) return;
   if (selected.id === 'api') { await addApi(); return; }
   if (selected.id === 'deepseek') { await addDeepSeek?.(); return; }
+  if (presets.some(preset => preset.id === selected.id)) { await addApi(selected.id); return; }
   await configureAgent(selected.id);
   await setAgentConnected(selected.id, true);
   await synchronizeAgentLanguages();

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add Gemini CLI conversations with streamed responses, resumable sessions, model selection, and CLI approval modes.
+
 ## 0.6.0
 
 - Introduce AgentRelay branding while preserving the installed extension ID.

@@ -21,4 +21,7 @@ it('allows every sidebar asset through the webview resource boundary',()=>{
  for(const provider of ['claude','codex'])assert.ok(requested.includes(path.join(root,'resources','providers',provider+'.svg')));
  assert.ok(!webview.options.localResourceRoots.includes(root),'Do not expose the entire extension');
  assert.match(html,/img-src https:\/\/webview.example data:/);
+ const chatHtml=sandbox.render(webview,{extensionUri:root},'view.js');
+ assert.ok(requested.includes(path.join(root,'media','promptHistory.js')));
+ assert.match(chatHtml,/promptHistory\.js/);
 });

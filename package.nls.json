@@ -8,6 +8,7 @@
   "command.files": "AgentRelay: Add files",
   "view.sessions": "Sessions",
   "claudeExecutable.description": "Path to Claude Code. When empty, use the installed Claude Code extension executable or claude from PATH.",
+  "geminiExecutable.description": "Path to the Gemini CLI executable.",
   "command.nativeHandoff": "AgentRelay: Continue with Another Agent",
   "command.importResources": "AgentRelay: Add files to chat"
 }

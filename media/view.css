@@ -136,6 +136,11 @@ body.sidebar #app { min-height: 100%; }
 .answerDuration { margin: 32px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .entry { line-height: 1.55; overflow-wrap: anywhere; }
 .entry.user { width: fit-content; max-width: min(78%, 740px); padding: 10px 15px; border-radius: 18px; background: var(--surface); white-space: pre-wrap; }
+.copyMessage { position: absolute; right: -8px; bottom: -8px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--editor); color: var(--muted); opacity: 0; transition: opacity .12s ease, color .12s ease, border-color .12s ease; }
+.copyMessage svg { width: 14px; height: 14px; }
+.messageGroup.user:hover .copyMessage, .messageGroup.user:focus-within .copyMessage, .copyMessage.copied { opacity: 1; }
+.copyMessage:hover, .copyMessage.copied { border-color: var(--muted); color: var(--text); }
+.screenReaderOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .messageAttachments { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; margin-bottom: 8px; }
 .messageAttachment { flex: none; max-width: 100%; }
 .messageAttachment .fileThumbnail { width: 100%; height: 82px; min-width: 0; min-height: 0; max-width: 100%; max-height: 82px; object-fit: contain; }
@@ -220,6 +225,7 @@ body.sidebar #app { min-height: 100%; }
 .pendingActions { position: sticky; bottom: -12px; padding: 8px 0 0; background: var(--raised); }
 .questionGroup { min-width: 0; margin: 10px 0 0; padding: 0; border: 0; }.questionHeader { padding: 0; color: var(--muted); font-size: 11px; }.answerOption { display: flex; align-items: flex-start; gap: 9px; min-height: 38px; margin: 4px 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }.answerOption:hover { background: #ffffff10; }.answerOption:has(.answerRadio:checked) { border-color: var(--vscode-focusBorder, #5686a9); background: #ffffff12; }.answerRadio { flex: none; margin: 3px 0 0; accent-color: var(--vscode-focusBorder, #5686a9); }.answerOptionCopy { display: block; min-width: 0; line-height: 1.4; }.answerOptionCopy strong, .answerOptionCopy small { display: block; }.answerOptionCopy small { color: var(--muted); font-size: 11px; }.other { margin-top: 5px; border-radius: 4px; }
 @media (max-width: 600px) { .stream { padding: 18px 16px 25px; }.dock { width: calc(100% - 24px); margin-bottom: 10px; }.entry.user { max-width: 88%; } }
+@media (hover: none) { .copyMessage { opacity: 1; } }
 @media (max-width: 480px) { .controls { gap: 3px; }.statusChip { padding: 3px 6px; }.statusChip span { display: none; }.modelChip { max-width: 80px; }.permissionButton { max-width: 88px; }.permissionButton svg:first-child { display: none; }.controlIcon { width: 26px; }.fileChip.imageChip { width: 112px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }.toolRun.running .toolRunDot, .activityRow.running .activityDot { animation: none; }.activityRow.running .progressCopy, .toolRun.running .progressCopy, .thinkingCompact .progressCopy { animation: none; background: none; color: var(--activeText); -webkit-text-fill-color: currentColor; } }
 
